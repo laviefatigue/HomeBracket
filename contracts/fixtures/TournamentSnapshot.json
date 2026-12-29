@@ -1,0 +1,88 @@
+{
+  "participants": [
+    {
+      "display_name": "PixelWizard",
+      "dropped_at": null,
+      "entry_round": 1,
+      "id": "01900000-0000-7000-8000-000000000003",
+      "joined_at": 1798500060000,
+      "seed": 1,
+      "status": "ACTIVE"
+    }
+  ],
+  "rounds": [
+    {
+      "completed_at": null,
+      "created_at": 1798500300000,
+      "forced_rematch": false,
+      "id": "01900000-0000-7000-8000-000000000005",
+      "matches": [
+        {
+          "completed_at": null,
+          "id": "01900000-0000-7000-8000-000000000004",
+          "match_index": 0,
+          "my_submission": {
+            "outcome": "WIN",
+            "participant_id": "01900000-0000-7000-8000-000000000003",
+            "submitted_at": 1798500600000
+          },
+          "next_match_id": null,
+          "next_slot": null,
+          "resolved_by": null,
+          "round_id": "01900000-0000-7000-8000-000000000005",
+          "round_number": 1,
+          "seats": [
+            {
+              "participant_id": "01900000-0000-7000-8000-000000000003",
+              "slot": 0
+            },
+            {
+              "participant_id": "01900000-0000-7000-8000-000000000006",
+              "slot": 1
+            }
+          ],
+          "status": "PENDING_CONFIRM",
+          "submission_count": 1,
+          "table_number": 1,
+          "winner_id": null
+        }
+      ],
+      "number": 1,
+      "stage": "SWISS",
+      "status": "ACTIVE"
+    }
+  ],
+  "server_time": 1798501000000,
+  "standings": [
+    {
+      "byes": 1,
+      "display_name": "PixelWizard",
+      "losses": 0,
+      "match_points": 3,
+      "omw_pct": 66.67,
+      "oomw_pct": 55.56,
+      "participant_id": "01900000-0000-7000-8000-000000000003",
+      "rank": 1,
+      "seed": 1,
+      "status": "ACTIVE",
+      "wins": 2
+    }
+  ],
+  "tournament": {
+    "completed_at": null,
+    "created_at": 1798500000000,
+    "credential_purged_at": null,
+    "current_round": 2,
+    "format": "SWISS_TOP_CUT",
+    "id": "01900000-0000-7000-8000-000000000001",
+    "max_participants": 64,
+    "name": "Friday Night Dice Throne",
+    "registration_open": false,
+    "revision": 47,
+    "round_count": 3,
+    "series_tag": "Dice Throne",
+    "started_at": 1798500300000,
+    "state": "IN_PROGRESS",
+    "top_cut_size": 4
+  }
+}

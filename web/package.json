@@ -1,0 +1,40 @@
+{
+  "name": "homebracket-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc --noEmit && vite build",
+    "dev": "vite",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "test:visual": "playwright test e2e/visual.spec.ts",
+    "test:e2e:stack": "node ../e2e/homebracket-e2e.mjs",
+    "storybook": "storybook dev -p 6006 --no-open --disable-telemetry",
+    "build-storybook": "storybook build"
+  },
+  "dependencies": {
+    "@fontsource/bangers": "^5",
+    "@fontsource/jetbrains-mono": "^5",
+    "@fontsource/space-grotesk": "^5",
+    "homebracket-web": "file:",
+    "react": "^19",
+    "react-dom": "^19"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.11.0",
+    "@playwright/test": "^1.56.0",
+    "@storybook/react-vite": "^10",
+    "@testing-library/dom": "^10",
+    "@testing-library/react": "^16",
+    "@types/node": "^22",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@vitejs/plugin-react": "^5",
+    "jsdom": "^27",
+    "prettier": "^3",
+    "storybook": "^10",
+    "typescript": "^5.9.0",
+    "vite": "^7",
+    "vitest": "^4"
+  }
+}

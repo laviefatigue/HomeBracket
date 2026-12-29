@@ -1,0 +1,43 @@
+[workspace]
+resolver = "2"
+members = ["crates/hb-core", "crates/hb-store", "crates/hb-server"]
+# Dependency edges stay strictly hb-server -> hb-store -> hb-core, no cycles
+# (spec-homebracket.md, Relayed Contracts).
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+authors = ["HomeBracket Contributors"]
+
+# Shared dependency pins for every crate in the workspace. hb-core itself depends only on the
+# pure-domain set (serde, serde_json, thiserror, unicode-normalization, unicode-segmentation):
+# never tokio, axum, rusqlite, rand or chrono (spec-homebracket.md, hb-core contract). chrono and
+# uuid are pre-pinned here for the later hb-store/hb-server crates.
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
+uuid = { version = "1", features = ["v7", "serde"] }
+unicode-normalization = "0.1"
+unicode-segmentation = "1"
+# hb-store persistence set (t2): bundled SQLite keeps the shop PC dependency-free.
+rusqlite = { version = "0.32", features = ["bundled"] }
+sha2 = "0.10"
+rand = "0.8"
+hex = "0.4"
+base64 = "0.22"
+argon2 = "0.5"
+subtle = "2"
+tempfile = "3"
+# hb-server transport set (t3): axum + tokio HTTP/SSE, local SVG QR, LAN discovery.
+axum = "0.8"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "time", "net"] }
+tower = { version = "0.5", features = ["util"] }
+tokio-stream = "0.1"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+async-stream = "0.3"
+qrcode = { version = "0.14", default-features = false, features = ["image"] }
+if-addrs = "0.13"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }

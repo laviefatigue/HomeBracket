@@ -1,0 +1,29 @@
+[package]
+name = "hb-store"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+description = "HomeBracket SQLite WAL persistence: checksum-verified migrations, atomic BEGIN IMMEDIATE ops, sessions, recovery, regulars, admin auth and exports."
+
+[dependencies]
+hb-core = { path = "../hb-core" }
+rusqlite = { workspace = true }
+sha2 = { workspace = true }
+rand = { workspace = true }
+hex = { workspace = true }
+base64 = { workspace = true }
+argon2 = { workspace = true }
+subtle = { workspace = true }
+uuid = { workspace = true }
+serde_json = { workspace = true }
+chrono = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+# Test-only: the schema / privacy suites open the SQLite file directly to prove
+# CHECK constraints, triggers, the column allow-list and the empty credential
+# tables (runtime keeps zero SQL outside this crate's own modules).
+rusqlite = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }

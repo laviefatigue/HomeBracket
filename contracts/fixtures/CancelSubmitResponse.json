@@ -1,0 +1,28 @@
+{
+  "match": {
+    "completed_at": null,
+    "id": "01900000-0000-7000-8000-000000000004",
+    "match_index": 0,
+    "my_submission": null,
+    "next_match_id": null,
+    "next_slot": null,
+    "resolved_by": null,
+    "round_id": "01900000-0000-7000-8000-000000000005",
+    "round_number": 1,
+    "seats": [
+      {
+        "participant_id": "01900000-0000-7000-8000-000000000003",
+        "slot": 0
+      },
+      {
+        "participant_id": "01900000-0000-7000-8000-000000000006",
+        "slot": 1
+      }
+    ],
+    "status": "PENDING_CONFIRM",
+    "submission_count": 0,
+    "table_number": 1,
+    "winner_id": null
+  },
+  "revision": 49
+}

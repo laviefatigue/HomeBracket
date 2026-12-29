@@ -1,0 +1,27 @@
+{
+  "admin_url": "http://192.168.1.10:8080/admin",
+  "api_version": 1,
+  "controller_display_name": "Shop Organizer",
+  "export_version": "1.0",
+  "formats": [
+    "SWISS_TOP_CUT",
+    "SINGLE_ELIMINATION"
+  ],
+  "join_url": "http://192.168.1.10:8080/join",
+  "lan_url": "http://192.168.1.10:8080",
+  "limits": {
+    "max_display_name_graphemes": 32,
+    "max_participants_default": 64,
+    "max_participants_hard": 256,
+    "max_preset_name_graphemes": 32,
+    "max_series_tag_graphemes": 32,
+    "max_tournament_name_graphemes": 80,
+    "recovery_ttl_seconds": 300,
+    "session_ttl_seconds": 43200,
+    "sse_global_max": 256,
+    "sse_per_session_max": 2,
+    "sse_per_tournament_max": 128
+  },
+  "public_url": "http://192.168.1.10:8080",
+  "tv_url": "http://192.168.1.10:8080/tv"
+}

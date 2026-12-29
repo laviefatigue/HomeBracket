@@ -1,0 +1,27 @@
+# --- Build outputs (never sent to the build context) ---
+target/
+web/node_modules/
+web/dist/
+web/storybook-static/
+.vite/
+node_modules/
+dist/
+storybook-static/
+
+# --- VCS and local-only material ---
+.git/
+.gitignore
+.worktrees/
+x.txt
+*.md
+
+# --- Runtime data, secrets and logs ---
+*.db*
+data/
+.env
+.env.*
+*.log
+
+# --- Editor / OS noise ---
+.DS_Store
+Thumbs.db

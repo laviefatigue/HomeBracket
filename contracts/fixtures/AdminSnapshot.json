@@ -1,0 +1,25 @@
+{
+  "tournaments": [
+    {
+      "archived_at": null,
+      "completed_at": null,
+      "created_at": 1798500000000,
+      "credential_purged_at": null,
+      "current_round": 2,
+      "format": "SWISS_TOP_CUT",
+      "id": "01900000-0000-7000-8000-000000000001",
+      "name": "Friday Night Dice Throne",
+      "participant_count": 8,
+      "preset_id": "01900000-0000-7000-8000-000000000002",
+      "registration_open": false,
+      "revision": 47,
+      "round_count": 3,
+      "seed": 123456,
+      "series_tag": "Dice Throne",
+      "started_at": 1798500300000,
+      "state": "IN_PROGRESS",
+      "tables_count": 6,
+      "top_cut_size": 4
+    }
+  ]
+}

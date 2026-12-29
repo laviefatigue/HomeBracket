@@ -1,0 +1,21 @@
+# Rust
+target/
+
+# Node / Web
+node_modules/
+dist/
+storybook-static/
+.vite/
+
+# Runtime data & env
+*.db
+*.db-wal
+*.db-shm
+data/
+.env
+.env.*
+
+# Worktrees & OS
+.worktrees/
+.DS_Store
+Thumbs.db

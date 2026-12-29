@@ -1,0 +1,212 @@
+{
+  "contract_version": 1,
+  "fixtures": [
+    {
+      "file": "TournamentView.json",
+      "kind": "dto",
+      "rust_type": "TournamentView"
+    },
+    {
+      "file": "ParticipantView.json",
+      "kind": "dto",
+      "rust_type": "ParticipantView"
+    },
+    {
+      "file": "SeatView.json",
+      "kind": "dto",
+      "rust_type": "MatchSeatView"
+    },
+    {
+      "file": "SubmissionView.json",
+      "kind": "dto",
+      "rust_type": "SubmissionView"
+    },
+    {
+      "file": "MatchView.json",
+      "kind": "dto",
+      "rust_type": "MatchView"
+    },
+    {
+      "file": "RoundView.json",
+      "kind": "dto",
+      "rust_type": "RoundView"
+    },
+    {
+      "file": "StandingRow.json",
+      "kind": "dto",
+      "rust_type": "StandingRow"
+    },
+    {
+      "file": "TournamentSnapshot.json",
+      "kind": "dto",
+      "rust_type": "TournamentSnapshot"
+    },
+    {
+      "file": "RoundRef.json",
+      "kind": "dto",
+      "rust_type": "RoundRef"
+    },
+    {
+      "file": "ParticipantSessionView.json",
+      "kind": "dto",
+      "rust_type": "ParticipantSessionView"
+    },
+    {
+      "file": "SnapshotEnvelope.json",
+      "kind": "dto",
+      "rust_type": "SnapshotEnvelope"
+    },
+    {
+      "file": "TournamentSummary.json",
+      "kind": "dto",
+      "rust_type": "TournamentSummary"
+    },
+    {
+      "file": "AdminSnapshotEnvelope.json",
+      "kind": "dto",
+      "rust_type": "AdminSnapshotEnvelope"
+    },
+    {
+      "file": "PresetView.json",
+      "kind": "dto",
+      "rust_type": "PresetView"
+    },
+    {
+      "file": "RegularAliasView.json",
+      "kind": "dto",
+      "rust_type": "RegularAliasView"
+    },
+    {
+      "file": "AuditEventView.json",
+      "kind": "dto",
+      "rust_type": "AuditEventView"
+    },
+    {
+      "file": "RecoveryView.json",
+      "kind": "dto",
+      "rust_type": "RecoveryView"
+    },
+    {
+      "file": "JoinResponse.json",
+      "kind": "dto",
+      "rust_type": "JoinResponse"
+    },
+    {
+      "file": "ReportResponse.json",
+      "kind": "dto",
+      "rust_type": "ReportResponse"
+    },
+    {
+      "file": "CancelSubmitResponse.json",
+      "kind": "dto",
+      "rust_type": "CancelSubmitResponse"
+    },
+    {
+      "file": "RecoveryRedeemResponse.json",
+      "kind": "dto",
+      "rust_type": "RecoveryRedeemResponse"
+    },
+    {
+      "file": "AdminSessionResponse.json",
+      "kind": "dto",
+      "rust_type": "AdminSessionResponse"
+    },
+    {
+      "file": "Limits.json",
+      "kind": "dto",
+      "rust_type": "Limits"
+    },
+    {
+      "file": "ServerConfigResponse.json",
+      "kind": "dto",
+      "rust_type": "ServerConfigResponse"
+    },
+    {
+      "file": "ErrorBody.json",
+      "kind": "dto",
+      "rust_type": "ApiErrorBody"
+    },
+    {
+      "file": "ApiErrorResponse.json",
+      "kind": "dto",
+      "rust_type": "ApiErrorResponse"
+    },
+    {
+      "file": "JoinableEvent.json",
+      "kind": "dto",
+      "rust_type": "PublicActiveEvent"
+    },
+    {
+      "file": "PublicActiveResponse.json",
+      "kind": "dto",
+      "rust_type": "PublicActiveResponse"
+    },
+    {
+      "file": "AdminSettings.json",
+      "kind": "dto",
+      "rust_type": "AdminSettings"
+    },
+    {
+      "file": "AdminSnapshot.json",
+      "kind": "dto",
+      "rust_type": "AdminSnapshot"
+    },
+    {
+      "file": "HealthStatus.json",
+      "kind": "dto",
+      "rust_type": "HealthStatus"
+    },
+    {
+      "file": "HealthResponse.json",
+      "kind": "dto",
+      "rust_type": "HealthResponse"
+    },
+    {
+      "file": "RevisionEvent.json",
+      "kind": "dto",
+      "rust_type": "RevisionEvent"
+    },
+    {
+      "file": "TvPinnedEvent.json",
+      "kind": "dto",
+      "rust_type": "TvPinnedEvent"
+    },
+    {
+      "file": "CompletedEvent.json",
+      "kind": "dto",
+      "rust_type": "CompletedEvent"
+    },
+    {
+      "file": "PingEvent.json",
+      "kind": "dto",
+      "rust_type": "PingEvent"
+    },
+    {
+      "file": "sse_snapshot.json",
+      "kind": "sse",
+      "rust_type": "SseEvent"
+    },
+    {
+      "file": "sse_revision.json",
+      "kind": "sse",
+      "rust_type": "SseEvent"
+    },
+    {
+      "file": "sse_tv_pinned.json",
+      "kind": "sse",
+      "rust_type": "SseEvent"
+    },
+    {
+      "file": "sse_tournament.completed.json",
+      "kind": "sse",
+      "rust_type": "SseEvent"
+    },
+    {
+      "file": "sse_ping.json",
+      "kind": "sse",
+      "rust_type": "SseEvent"
+    }
+  ],
+  "mirror": "web/src/contracts.ts",
+  "source": "crates/hb-core/src/dto.rs"
+}

@@ -1,0 +1,14 @@
+{
+  "action": "MATCH_OVERRIDE",
+  "actor_type": "ORGANIZER",
+  "detail": {
+    "match_id": "01900000-0000-7000-8000-000000000004",
+    "submission_count": 2
+  },
+  "id": 1,
+  "occurred_at": 3,
+  "reason": "table 3 mismatch",
+  "target_id": "01900000-0000-7000-8000-000000000004",
+  "target_kind": "match",
+  "tournament_id": "01900000-0000-7000-8000-000000000001"
+}
