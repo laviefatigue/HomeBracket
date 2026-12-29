@@ -1246,6 +1246,8 @@ async function openLiveWorkspace(): Promise<ReturnType<typeof createBackend>> {
   backend.install();
   render(<TournamentManager />);
   await screen.findByTestId("rail-event-t-live");
+  await screen.findByTestId("organizer-active");
+  await screen.findByTestId("rail-event-t-past");
   await waitFor(() =>
     expect(screen.getByTestId("rail-event-t-live").getAttribute("aria-current")).toBe("true"),
   );
@@ -1329,11 +1331,11 @@ describe("AppWorkspace shell and rail", () => {
 
   it("keeps past events lightweight: CSV export only, plus theme switching", async () => {
     await openLiveWorkspace();
-    fireEvent.click(screen.getByTestId("rail-event-t-past"));
+    fireEvent.click(await screen.findByTestId("rail-event-t-past"));
     await waitFor(() =>
       expect(screen.getByRole("heading", { level: 1, name: "Summer Showdown" })).toBeTruthy(),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Event menu" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Event menu" }));
     expect(screen.getByRole("menuitem", { name: "Export CSV" })).toBeTruthy();
     expect(screen.queryByRole("menuitem", { name: "Export JSON" })).toBeNull();
     expect(screen.getByRole("menuitemradio", { name: /Tavern Dark/ })).toBeTruthy();
@@ -1345,7 +1347,7 @@ describe("AppWorkspace shell and rail", () => {
 
   it("opens the Join QR modal with the same-origin event QR SVG and join URL", async () => {
     await openLiveWorkspace();
-    const joinQr = screen.getByRole("button", { name: "Join QR" });
+    const joinQr = await screen.findByRole("button", { name: "Join QR" });
     await waitFor(() => expect((joinQr as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(joinQr);
     const dialog = await screen.findByRole("dialog", { name: "Join Friday Night Swiss" });
@@ -1358,7 +1360,7 @@ describe("AppWorkspace shell and rail", () => {
 
   it("creates a new event from the modal and runs again after confirmation", async () => {
     const backend = await openLiveWorkspace();
-    fireEvent.click(screen.getByRole("button", { name: "+ NEW EVENT" }));
+    fireEvent.click(await screen.findByRole("button", { name: "+ NEW EVENT" }));
     const dialog = await screen.findByRole("dialog", { name: "New Event" });
     fireEvent.change(within(dialog).getByLabelText("Event name"), {
       target: { value: "Thursday Draft" },
@@ -1389,7 +1391,7 @@ describe("AppWorkspace shell and rail", () => {
     await waitFor(() =>
       expect(screen.getByRole("heading", { level: 1, name: "Friday Night Swiss" })).toBeTruthy(),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Event menu" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Event menu" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Run Again" }));
     const confirm = await screen.findByRole("dialog", { name: "Run Again?" });
     expect(confirm.textContent).toContain("same format, fresh roster");
@@ -1405,15 +1407,15 @@ describe("AppWorkspace shell and rail", () => {
     );
     // The clone is a fresh LOBBY event selected immediately in the rail.
     await screen.findByTestId("rail-event-t-new-2");
-    expect(screen.getByTestId("rail-event-t-new-2").getAttribute("aria-current")).toBe(
-      "true",
+    await waitFor(() =>
+      expect(screen.getByTestId("rail-event-t-new-2").getAttribute("aria-current")).toBe("true"),
     );
   });
 
   it("enters Present Mode and exits cleanly with Escape", async () => {
     await openLiveWorkspace();
     await waitFor(() => expect(cardFor(document.body, "m-disputed")).toBeTruthy());
-    fireEvent.click(screen.getByRole("button", { name: "Present" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Present" }));
     const root = screen.getByTestId("app-workspace");
     expect(root.getAttribute("data-present")).toBe("true");
     expect(screen.queryByRole("button", { name: "+ NEW EVENT" })).toBeNull();
@@ -1506,14 +1508,14 @@ describe("Match Inspector live operations", () => {
 
   it("starts a LOBBY tournament from the Check-In stage and offers Conclude once live", async () => {
     const backend = await openLiveWorkspace();
-    fireEvent.click(screen.getByTestId("rail-event-t-lobby"));
+    fireEvent.click(await screen.findByTestId("rail-event-t-lobby"));
     await waitFor(() => expect(screen.getByTestId("rail-event-t-lobby").getAttribute("aria-current")).toBe("true"));
     const start = await screen.findByRole("button", { name: "SHUFFLE & START ROUND 1" });
     await waitFor(() => expect((start as HTMLButtonElement).disabled).toBe(false));
-    expect(screen.getByRole("heading", { name: "SCAN TO JOIN" })).toBeTruthy();
-    expect(screen.getByText(/PLAYERS · 2/)).toBeTruthy();
-    expect(screen.getByText("Ada")).toBeTruthy();
-    expect(screen.getByText("Bo")).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "SCAN TO JOIN" })).toBeTruthy();
+    expect(await screen.findByText(/PLAYERS · 2/)).toBeTruthy();
+    expect(await screen.findByText("Ada")).toBeTruthy();
+    expect(await screen.findByText("Bo")).toBeTruthy();
     fireEvent.click(start);
     await waitFor(() =>
       expect(
@@ -1533,7 +1535,7 @@ describe("Match Inspector live operations", () => {
   it("requires the force checkbox before concluding a LIVE event with unresolved matches", async () => {
     const backend = await openLiveWorkspace();
     await waitFor(() => expect(cardFor(document.body, "m-disputed")).toBeTruthy());
-    fireEvent.click(screen.getByRole("button", { name: "Event menu" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Event menu" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Conclude Event…" }));
     const dialog = await screen.findByRole("dialog", { name: "Conclude Event?" });
     expect(dialog.textContent).toContain("purges every participant session cookie and recovery token");
@@ -1661,7 +1663,7 @@ describe("Regulars workspace", () => {
     const backend = await openLiveWorkspace();
     const storageSpies = spyOnStorage();
 
-    fireEvent.click(screen.getByRole("button", { name: "Regulars" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Regulars" }));
     const regularsView = await screen.findByTestId("regulars-view");
     expect(
       screen.getByTestId("regulars-privacy-badge").textContent?.replace(/\s+/g, " "),
@@ -1673,7 +1675,7 @@ describe("Regulars workspace", () => {
     expect(within(regularsView).getByRole("columnheader", { name: "Last seen" })).toBeTruthy();
     expect(within(regularsView).queryByRole("columnheader", { name: /email/i })).toBeNull();
 
-    const retention = within(regularsView).getByLabelText("Retention");
+    const retention = await within(regularsView).findByLabelText("Retention");
     fireEvent.change(retention, { target: { value: "30" } });
     await waitFor(() =>
       expect(
@@ -1713,7 +1715,7 @@ describe("Regulars workspace", () => {
     // Forget / Anonymize Nia after a plain confirmation.
     const niaRow = screen.getByRole("row", { name: /Nia/ });
     fireEvent.click(within(niaRow).getByRole("button", { name: "Forget / Anonymize" }));
-    const forgetConfirm = screen.getByRole("group", { name: "Confirm forget Nia" });
+    const forgetConfirm = await screen.findByRole("group", { name: "Confirm forget Nia" });
     expect(within(forgetConfirm).getByText(/Anonymous Player #N/)).toBeTruthy();
     expect(within(forgetConfirm).getByText(/cannot be undone/i)).toBeTruthy();
     fireEvent.click(within(forgetConfirm).getByRole("button", { name: "Confirm" }));
@@ -1729,7 +1731,7 @@ describe("Regulars workspace", () => {
     await screen.findByRole("row", { name: /Anonymous Player #1/ });
 
     // Quick check-in on the selected active event mints a 5-min pass QR.
-    const tournamentSelect = within(regularsView).getByLabelText("Check in to");
+    const tournamentSelect = await within(regularsView).findByLabelText("Check in to");
     await waitFor(() => expect((tournamentSelect as HTMLSelectElement).value).toBe("t-live"));
     fireEvent.change(tournamentSelect, { target: { value: "t-lobby" } });
     fireEvent.change(within(regularsView).getByLabelText("Player alias for check-in"), {
@@ -1758,7 +1760,7 @@ describe("Regulars workspace", () => {
 describe("Audit Log modal", () => {
   it("shows only the selected event's immutable events, with secrets and names stripped", async () => {
     await openLiveWorkspace();
-    fireEvent.click(screen.getByRole("button", { name: "Event menu" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Event menu" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Audit Log" }));
     const dialog = await screen.findByRole("dialog", { name: /Audit Log — Friday Night Swiss/ });
     await within(dialog).findByText("MATCH_OVERRIDE");
