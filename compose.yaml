@@ -1,0 +1,54 @@
+# HomeBracket — Docker Compose
+#
+#   docker compose up -d
+#   docker compose logs -f homebracket   # first-run organizer passcode (when HB_ADMIN_PASSCODE is unset)
+#
+# LAN Mode (default): http://<this-machine-LAN-IP>:${PORT:-8080}/ — phones on the same Wi-Fi.
+# For Tunnel Mode, publish on loopback only: change the port mapping below to
+#   "127.0.0.1:${PORT:-8080}:${PORT:-8080}"
+# Optional Cloudflare Tunnel (outbound-only, no port forwarding):
+#   1. Uncomment the `cloudflared` service and the `HB_PUBLIC_URL` line below.
+#   2. Put CLOUDFLARE_TUNNEL_TOKEN, HB_PUBLIC_URL and HB_TRUST_FORWARDED_PROTO=true
+#      in a local .env file next to this compose.yaml.
+#   3. docker compose --profile tunnel up -d
+# See docs/cloudflare-tunnel.md for the full walkthrough.
+
+services:
+  homebracket:
+    build: .
+    image: homebracket:local
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8080}:${PORT:-8080}"
+    volumes:
+      - homebracket-data:/data
+    environment:
+      # Server port inside the container; also drives the image HEALTHCHECK.
+      PORT: "${PORT:-8080}"
+      # Organizer passcode, 8-128 printable characters. Empty is treated as unset:
+      # the app generates one on first run and prints it once -- read it with
+      # `docker compose logs homebracket`.
+      HB_ADMIN_PASSCODE: "${HB_ADMIN_PASSCODE:-}"
+      # Public origin for QR codes, e.g. https://bracket.example.com (no path).
+      # Uncomment for Tunnel Mode; leave unset for LAN Mode.
+      # HB_PUBLIC_URL: "${HB_PUBLIC_URL:-}"
+      # Trust X-Forwarded-Proto: https from cloudflared / a reverse proxy.
+      HB_TRUST_FORWARDED_PROTO: "${HB_TRUST_FORWARDED_PROTO:-false}"
+      # Optional extras: HB_MAX_SSE, RUST_LOG, HB_COOKIE_SECURE
+    read_only: true
+    tmpfs:
+      - /tmp
+
+  # Optional Cloudflare Tunnel. Uncomment this service, add the variables above
+  # to .env, then run: docker compose --profile tunnel up -d
+  # cloudflared:
+  #   image: cloudflare/cloudflared:latest
+  #   restart: unless-stopped
+  #   profiles: ["tunnel"]
+  #   command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN}
+  #   depends_on:
+  #     homebracket:
+  #       condition: service_healthy
+
+volumes:
+  homebracket-data:

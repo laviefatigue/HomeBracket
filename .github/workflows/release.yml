@@ -1,0 +1,148 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build ${{ matrix.asset }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            bin: homebracket
+            asset: homebracket-linux-x64
+            archive: tar.gz
+          - os: macos-latest
+            bin: homebracket
+            asset: homebracket-macos-arm64
+            archive: tar.gz
+          - os: windows-latest
+            bin: homebracket.exe
+            asset: homebracket-windows-x64.exe
+            archive: zip
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install web dependencies
+        run: npm --prefix web ci
+
+      - name: Build web shell (embedded by crates/hb-server/build.rs)
+        run: npm --prefix web run build
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build release binary
+        run: cargo build --release --locked --bin homebracket
+
+      - name: Package release artifacts (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          ASSET="${{ matrix.asset }}"
+          ARCHIVE="$ASSET.${{ matrix.archive }}"
+          STAGE="$RUNNER_TEMP/homebracket-stage"
+          rm -rf "$STAGE"
+          mkdir -p "$STAGE" dist
+          cp "target/release/${{ matrix.bin }}" "$STAGE/homebracket"
+          chmod +x "$STAGE/homebracket"
+          cp LICENSE README.md "$STAGE/"
+          cp "target/release/${{ matrix.bin }}" "dist/$ASSET"
+          chmod +x "dist/$ASSET"
+          tar -czf "dist/$ARCHIVE" -C "$STAGE" homebracket LICENSE README.md
+          # GNU coreutils (Linux) vs. macOS default: `sha256sum` is absent on macOS runners, `shasum -a 256` is.
+          SHA256_CMD="sha256sum"
+          if ! command -v sha256sum >/dev/null 2>&1; then
+            SHA256_CMD="shasum -a 256"
+            command -v shasum >/dev/null 2>&1 || { echo "Neither sha256sum nor shasum is available" >&2; exit 1; }
+          fi
+          (cd dist && $SHA256_CMD "$ASSET" > "$ASSET.sha256" && $SHA256_CMD "$ARCHIVE" > "$ARCHIVE.sha256")
+          ls -l dist
+
+      - name: Package release artifacts (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $asset = '${{ matrix.asset }}'
+          $archive = ($asset -replace '\.exe$', '') + '.zip'
+          $stage = Join-Path $env:RUNNER_TEMP 'homebracket-stage'
+          Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $stage
+          New-Item -ItemType Directory -Force -Path $stage, dist | Out-Null
+          Copy-Item 'target/release/${{ matrix.bin }}' (Join-Path $stage 'homebracket.exe')
+          Copy-Item LICENSE, README.md $stage
+          Copy-Item 'target/release/${{ matrix.bin }}' "dist/$asset"
+          Compress-Archive -Path (Join-Path $stage '*') -DestinationPath "dist/$archive" -Force
+          foreach ($name in @($asset, $archive)) {
+            $hash = (Get-FileHash -Algorithm SHA256 -Path "dist/$name").Hash.ToLower()
+            "$hash  $name`n" | Set-Content -Encoding ascii -NoNewline -Path "dist/$name.sha256"
+          }
+          Get-ChildItem dist | Format-Table Name, Length
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.asset }}
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: release
+          merge-multiple: true
+
+      - name: Combine checksums into SHA256SUMS.txt
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd release
+          shopt -s nullglob
+          files=(*.sha256)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "No .sha256 files found in release/" >&2
+            exit 1
+          fi
+          # Windows builds write LF too; strip CR defensively so every line is Linux-tool friendly.
+          cat "${files[@]}" | tr -d '\r' > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            release/homebracket-linux-x64
+            release/homebracket-linux-x64.tar.gz
+            release/homebracket-macos-arm64
+            release/homebracket-macos-arm64.tar.gz
+            release/homebracket-windows-x64.exe
+            release/homebracket-windows-x64.zip
+            release/SHA256SUMS.txt

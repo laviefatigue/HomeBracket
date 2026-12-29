@@ -97,6 +97,14 @@ itself — that is what the tunnel or a reverse proxy is for.
 
 ---
 
+> **Prefer Docker Compose?** [`compose.yaml`](../compose.yaml) at the repo root runs HomeBracket
+> with a read-only root filesystem and ships a commented, opt-in `cloudflared` service
+> (`profiles: ["tunnel"]`). Uncomment that service, set `CLOUDFLARE_TUNNEL_TOKEN`,
+> `HB_PUBLIC_URL` and `HB_TRUST_FORWARDED_PROTO=true` in a local `.env`, publish the port on
+> loopback only (`127.0.0.1:${PORT:-8080}:${PORT:-8080}`), then run
+> `docker compose --profile tunnel up -d`. The manual steps below remain valid if you run
+> `cloudflared` and HomeBracket yourself.
+
 ## Path A — 60-second Quick Tunnel (try it now)
 
 Quick Tunnels need no Cloudflare account and hand you a temporary
@@ -272,7 +280,7 @@ Why each variable matters:
 
 > **Note on `PUBLIC_URL` vs `--public-url`:** CLI beats environment for the public URL,
 > exactly as for every other knob: `--public-url` wins over `HB_PUBLIC_URL`, which wins over
-> `PUBLIC_URL` (`crates/hb-server/src/config.rs:224-231`). The examples above use the env
+> `PUBLIC_URL` (`crates/hb-server/src/config.rs`). The examples above use the env
 > vars; pass `--public-url <url>` and it overrides both of them.
 
 ### Verify

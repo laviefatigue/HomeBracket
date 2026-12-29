@@ -42,18 +42,29 @@ One laptop behind the counter, one TV on the wall, phones in players' hands:
 
 ## 60-Second Local Demo
 
-Try the whole product loop without touching any database file on disk or creating an account:
+Try the whole product loop without touching any database file on disk or creating an account.
+
+**Option A — Prebuilt binary (no Rust/Node required).** Download the latest release for your OS from
+[GitHub Releases](https://github.com/laviefatigue/HomeBracket/releases) and run:
 
 ```bash
-# Release binary (macOS / Linux)
+# macOS / Linux
 ./homebracket --demo
+```
 
-# Windows
-.\homebracket.exe --demo
+Windows PowerShell: `.\homebracket.exe --demo`.
 
-# Or Docker
+**Option B — Docker (from a fresh clone):**
+
+```bash
+git clone https://github.com/laviefatigue/HomeBracket.git
+cd HomeBracket
+docker build -t homebracket:local .
 docker run --rm -p 8080:8080 -e HB_DEMO_MODE=true homebracket:local
 ```
+
+**Option C — From source:** after building below, run `./target/release/homebracket --demo`
+(`.\target\release\homebracket.exe --demo` on Windows).
 
 Open **http://localhost:8080/**. Demo Mode is strictly opt-in and **OFF by default in production**.
 
@@ -74,9 +85,16 @@ data on disk; a warning is logged when an explicit path is ignored.
 ### Single binary (from source)
 
 Prerequisites: Rust (edition 2024; the current lockfile needs **rustc ≥ 1.89** because of
-`image`/`uuid` pins — the reference toolchain is 1.99.1) and Node 22 + npm.
+`image`/`uuid` pins — the reference toolchain is 1.99.1), Node 22 + npm, and a C compiler
+(`rusqlite` compiles bundled SQLite from C):
+
+- **macOS:** `xcode-select --install`
+- **Linux (Debian/Ubuntu):** `sudo apt install build-essential`
+- **Windows:** Visual Studio Build Tools with **"Desktop development with C++"**
 
 ```bash
+git clone https://github.com/laviefatigue/HomeBracket.git
+cd HomeBracket
 npm --prefix web ci
 npm --prefix web run build
 cargo build --release --bin homebracket
@@ -127,6 +145,20 @@ docker run -d --name homebracket \
   homebracket:local
 ```
 
+Or with Docker Compose — the same service, built from [compose.yaml](compose.yaml):
+
+```bash
+PORT=8787 HB_ADMIN_PASSCODE='use-a-long-unique-passcode' docker compose up -d --build
+docker compose logs -f homebracket   # first-run passcode if HB_ADMIN_PASSCODE is unset
+```
+
+`compose.yaml` publishes `${PORT:-8080}` on both sides, keeps state on the named volume
+`homebracket-data` (`/data`), runs read-only with a `/tmp` tmpfs, and forwards `PORT`,
+`HB_ADMIN_PASSCODE`, `HB_PUBLIC_URL` (optional) and `HB_TRUST_FORWARDED_PROTO` (put secrets in a
+local `.env` rather than shell history). It also carries a commented, opt-in `cloudflared`
+service under `profiles: ["tunnel"]` — see [docs/cloudflare-tunnel.md](docs/cloudflare-tunnel.md).
+`docker compose down` stops the stack without deleting the volume.
+
 - The image's web shell is **embedded in the binary**: the Docker build compiles `web/dist`
   into `homebracket` before packaging, so the runtime image carries no `web/dist` and sets no
   `HB_WEB_DIST`.
@@ -150,12 +182,54 @@ docker run -d --name homebracket \
   `HB_DB_PATH=/data/homebracket.db`, runs strictly in memory, and never touches the volume — see
   [60-Second Local Demo](#60-second-local-demo).
 
+### Backup, Restore & Upgrades
+
+SQLite runs in **WAL mode**, so state is the database plus its sidecars: `homebracket.db`,
+`homebracket.db-wal` and `homebracket.db-shm` (in `./data/`, or on the `/data` volume in
+Docker). Copy only the `.db` file and recent commits can be missing — back up consistently:
+
+```bash
+# Option A — stop HomeBracket, then copy the whole data directory (or the Docker volume files)
+docker compose down    # or: docker stop homebracket / stop the binary
+cp -r data "homebracket-backup-$(date +%F)"   # PowerShell: Copy-Item data .\homebracket-backup
+
+# Option B — hot, consistent backup while HomeBracket keeps running (sqlite3 CLI)
+sqlite3 ./data/homebracket.db ".backup './homebracket-backup.db'"
+```
+
+For Docker, the data lives on the `homebracket-data` named volume; stop the container and copy
+the volume's `homebracket.db` (plus sidecars), or use Option B against `/data/homebracket.db`.
+Restore by stopping HomeBracket, putting the backup files back (or replacing `./data/`), and
+starting again. If you restore a lone `.db` file, delete any stale `-wal`/`-shm` beside it first.
+
+**Upgrades** are in place: stop the old process, replace the binary (or rebuild the image with
+`docker build -t homebracket:local .` / `docker compose up -d --build`) and start normally.
+Embedded SQLite migrations run automatically on boot — take a backup before upgrading.
+
 ### Put it on HTTPS with zero port forwarding
 
 A Cloudflare Tunnel gives a permanent custom-domain HTTPS address while HomeBracket keeps
 listening on `127.0.0.1:8080` — no router changes, no public IP exposure, no inbound firewall
 rule. Step-by-step paths for a 60-second Quick Tunnel and a permanent custom domain, plus SSE
 and troubleshooting notes: **[docs/cloudflare-tunnel.md](docs/cloudflare-tunnel.md)**.
+
+### Game-Night Network & TV Casting
+
+**Casting to the TV (two easy ways):**
+
+- **HDMI / Extended Display:** click **TV Tab** (`/t/:id/display`), drag that window to the TV
+  screen, and hit `F11`. Organizer controls stay private on the laptop.
+- **Wireless Cast (Chromecast / AirPlay / Edge or Chrome "Cast tab"):** click **Present** to
+  collapse all sidebar and organizer chrome on the current tab (`Esc` to exit).
+
+**Phones on venue Wi-Fi — firewall & guest Wi-Fi gotchas:**
+
+- Allow inbound TCP `8080` (or your `PORT`) so phones can reach the laptop:
+  **Windows Defender Firewall** (allow on Private networks), **macOS Firewall** (allow incoming
+  connections for `homebracket`), or `ufw allow 8080/tcp` on Linux.
+- Avoid **Guest Wi-Fi** with AP / client isolation — phones cannot reach the laptop on isolated
+  guest SSIDs. Use the same private LAN Wi-Fi, or use
+  [Cloudflare Tunnel](docs/cloudflare-tunnel.md) when venue Wi-Fi blocks local traffic.
 
 ## Surfaces
 
@@ -167,7 +241,7 @@ and troubleshooting notes: **[docs/cloudflare-tunnel.md](docs/cloudflare-tunnel.
 | `/join` | Permanent front-counter QR target — lists live joinable events | Players |
 | `/t/:id/join` | Mobile Participant Pass — cookie disclosure, live Match Notifications (Table # + opponent), dual-confirm | Players |
 | `/admin` | The same workspace, opening on the **Unlock Organizer** prompt (not a separate CRUD table) | Organizer (passcode) |
-| `/tv` | Shop-TV stage — live-synced to the organizer's pinned event (wait screen until one is pinned) | Shop TV |
+| `/tv` | Optional API-pinned TV stage (for day-to-day casting, use **Present** or **TV Tab** `/t/:id/display`) | Shop TV (optional) |
 | `/r/:code` | Recovery QR confirmation — GET renders a button and never burns the code | One player, once |
 | `/privacy` | Same-origin Art. 13 privacy notice, controller name from settings | Everyone |
 | `/api/health` | Unauthenticated health check: `{"status":"OK","version":"0.1.0","schema_version":1}` | Ops / Docker |
@@ -176,7 +250,7 @@ and troubleshooting notes: **[docs/cloudflare-tunnel.md](docs/cloudflare-tunnel.
 
 Precedence is **CLI flag > environment variable > default** — CLI flags win over environment
 variables everywhere, including `--public-url` over `HB_PUBLIC_URL` / `PUBLIC_URL`
-(`crates/hb-server/src/config.rs:224-231`). One special composition rule:
+(`crates/hb-server/src/config.rs`). One special composition rule:
 
 - `PORT` is honored whenever `--addr`/`--bind` is **not** given — it overrides only the port
   of the `HB_BIND_ADDR`-or-default host, so it composes with `HB_BIND_ADDR` instead of losing
@@ -290,6 +364,8 @@ contracts/                 JSON contract fixtures shared by the Rust API and the
 e2e/                       Full-stack + Demo Mode Playwright runners (homebracket-e2e.mjs, demo-e2e.mjs)
 docs/                      images/ + cloudflare-tunnel.md (zero-port-forwarding HTTPS guide)
 Dockerfile                 multi-stage build -> non-root runtime image with the shell embedded
+compose.yaml               Docker Compose: read-only service + optional `cloudflared` tunnel profile
+.github/workflows/         GitHub Actions CI
 README.md, LICENSE
 ```
 
@@ -303,6 +379,7 @@ to install and no static folder to deploy.
 ```bash
 cargo test --workspace                 # domain, store, API, security, privacy suites
 npm --prefix web test                  # Vitest unit/privacy/storage/URL scans
+npx --prefix web playwright install chromium   # one-time browser download for fresh clones
 node e2e/homebracket-e2e.mjs           # full-stack Playwright run against the release binary
 node e2e/demo-e2e.mjs                  # Demo Mode E2E (add --capture to regenerate docs/images)
 ```
