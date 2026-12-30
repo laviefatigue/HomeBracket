@@ -1,11 +1,17 @@
 import {
+  Fragment,
   useCallback,
   useEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
-import type { FormEvent, ReactNode } from "react";
+import type {
+  FormEvent,
+  KeyboardEvent as ReactKeyboardEvent,
+  ReactNode,
+} from "react";
+import "./participant-pass.css";
 import {
   ApiError,
   api,
@@ -27,8 +33,11 @@ import {
 import {
   applyRevisionSnapshot,
   type JoinableEvent,
+  type MatchView,
   type Outcome,
+  type RoundView,
   type SnapshotEnvelope,
+  type TournamentSnapshot,
 } from "../contracts";
 
 /**
@@ -194,11 +203,9 @@ function currentAlertPermission(): AlertPermission {
 function PassMasthead({
   chip,
   conn,
-  bracketHref,
 }: {
   chip: string;
   conn?: ConnectionState;
-  bracketHref?: string | null;
 }) {
   return (
     <header className="masthead masthead--minimal pass-masthead">
@@ -228,11 +235,6 @@ function PassMasthead({
         ) : (
           <span className="pill pill--gold">{chip}</span>
         )}
-        {bracketHref ? (
-          <a className="btn pass-bracket-link" href={bracketHref}>
-            Bracket
-          </a>
-        ) : null}
       </div>
     </header>
   );
@@ -268,6 +270,388 @@ function LeaveButton({
 }
 
 /* ------------------------------------------------------------------ */
+/* In-pass views: My Match / Standings                                 */
+/* ------------------------------------------------------------------ */
+
+type PassTab = "match" | "standings";
+
+function formatStandingsPct(value: number): string {
+  if (!Number.isFinite(value)) return "—";
+  const percent = value <= 1 ? value * 100 : value;
+  return `${(Math.round(percent * 10) / 10).toFixed(1)}%`;
+}
+
+function matchStatusLabel(status: MatchView["status"]): string {
+  switch (status) {
+    case "OPEN":
+      return "LIVE";
+    case "PENDING_CONFIRM":
+      return "CONFIRM";
+    case "DISPUTED":
+      return "DISPUTED";
+    case "CONFIRMED":
+      return "FINAL";
+    case "BYE":
+      return "BYE";
+    case "VOIDED":
+      return "VOID";
+    default:
+      return "SOON";
+  }
+}
+
+function roundStatusLabel(status: RoundView["status"]): string {
+  return status === "ACTIVE" ? "LIVE" : status === "COMPLETED" ? "FINAL" : "UP NEXT";
+}
+
+function PassTabs({
+  tab,
+  rank,
+  onChange,
+}: {
+  tab: PassTab;
+  rank: number | null;
+  onChange: (next: PassTab) => void;
+}) {
+  const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (
+      event.key !== "ArrowLeft" &&
+      event.key !== "ArrowRight" &&
+      event.key !== "Home" &&
+      event.key !== "End"
+    ) {
+      return;
+    }
+    event.preventDefault();
+    const next: PassTab =
+      event.key === "Home"
+        ? "match"
+        : event.key === "End"
+          ? "standings"
+          : tab === "match"
+            ? "standings"
+            : "match";
+    onChange(next);
+    event.currentTarget
+      .querySelector<HTMLButtonElement>(`[data-testid="pass-tab-${next}"]`)
+      ?.focus();
+  };
+
+  return (
+    <div
+      className="pass-tabs"
+      role="tablist"
+      aria-label="Player pass views"
+      onKeyDown={handleKeyDown}
+    >
+      <button
+        type="button"
+        role="tab"
+        id="pass-tab-match"
+        data-testid="pass-tab-match"
+        className={"pass-tab" + (tab === "match" ? " is-active" : "")}
+        aria-selected={tab === "match"}
+        aria-controls="pass-panel-match"
+        tabIndex={tab === "match" ? 0 : -1}
+        onClick={() => onChange("match")}
+      >
+        <span className="pass-tab__label">My Match</span>
+      </button>
+      <button
+        type="button"
+        role="tab"
+        id="pass-tab-standings"
+        data-testid="pass-tab-standings"
+        className={"pass-tab" + (tab === "standings" ? " is-active" : "")}
+        aria-selected={tab === "standings"}
+        aria-controls="pass-panel-standings"
+        tabIndex={tab === "standings" ? 0 : -1}
+        onClick={() => onChange("standings")}
+      >
+        <span className="pass-tab__label">Standings</span>
+        {rank !== null ? (
+          <span className="pass-tab__rank" data-testid="pass-tab-rank">
+            #{rank}
+          </span>
+        ) : null}
+      </button>
+    </div>
+  );
+}
+
+function GlanceMatchCard({
+  match,
+  names,
+  meId,
+}: {
+  match: MatchView;
+  names: Map<string, string>;
+  meId: string | null;
+}) {
+  const seats = [...match.seats].sort((a, b) => a.slot - b.slot);
+  const isMine =
+    meId !== null && seats.some((seat) => seat.participant_id === meId);
+  const isBye = match.status === "BYE";
+
+  const side = (
+    seat: { slot: 0 | 1; participant_id: string },
+    index: number,
+  ) => {
+    const won = match.winner_id === seat.participant_id;
+    return (
+      <span
+        key={seat.participant_id}
+        className={
+          "pass-glance-match__player" +
+          (index === 1 ? " pass-glance-match__player--right" : "") +
+          (won ? " is-winner" : "")
+        }
+        data-winner={won ? "true" : undefined}
+      >
+        {names.get(seat.participant_id) ?? "TBD"}
+        {won ? (
+          <span className="pass-glance-match__win" aria-hidden="true">
+            {" "}
+            ✓
+          </span>
+        ) : null}
+      </span>
+    );
+  };
+
+  return (
+    <article
+      className={"pass-glance-match" + (isMine ? " is-mine" : "")}
+      data-mine={isMine ? "true" : undefined}
+    >
+      <div className="pass-glance-match__meta">
+        <span className="pass-glance-match__table">
+          {isBye
+            ? "BYE"
+            : match.table_number != null
+              ? `TABLE #${match.table_number}`
+              : "TABLE —"}
+        </span>
+        {isMine ? <span className="pass-glance-match__you">YOURS</span> : null}
+        <span
+          className={
+            "pass-glance-match__tag pass-glance-match__tag--" +
+            match.status.toLowerCase()
+          }
+        >
+          {matchStatusLabel(match.status)}
+        </span>
+      </div>
+      <div className="pass-glance-match__players">
+        {seats.length === 0 ? (
+          <>
+            <span className="pass-glance-match__player">TBD</span>
+            <span className="pass-glance-match__vs" aria-hidden="true">
+              vs
+            </span>
+            <span className="pass-glance-match__player pass-glance-match__player--right">
+              TBD
+            </span>
+          </>
+        ) : seats.length === 1 ? (
+          side(seats[0]!, 0)
+        ) : (
+          <>
+            {side(seats[0]!, 0)}
+            <span className="pass-glance-match__vs" aria-hidden="true">
+              vs
+            </span>
+            {side(seats[1]!, 1)}
+          </>
+        )}
+      </div>
+    </article>
+  );
+}
+
+function StandingsTab({
+  snapshot,
+  participantId,
+}: {
+  snapshot: TournamentSnapshot | null;
+  participantId: string | null;
+}) {
+  const standings = useMemo(
+    () => [...(snapshot?.standings ?? [])].sort((a, b) => a.rank - b.rank),
+    [snapshot],
+  );
+  const names = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const entry of snapshot?.participants ?? []) {
+      map.set(entry.id, entry.display_name);
+    }
+    return map;
+  }, [snapshot]);
+
+  const topCut = snapshot?.tournament.top_cut_size ?? null;
+  const cutAt =
+    topCut !== null && topCut > 0 && standings.length > topCut ? topCut : null;
+  const currentRound = snapshot?.tournament.current_round ?? 0;
+  const rounds = useMemo(
+    () =>
+      [...(snapshot?.rounds ?? [])]
+        .filter((round) => round.matches.length > 0)
+        .filter(
+          (round) =>
+            round.status === "ACTIVE" ||
+            round.stage !== "SWISS" ||
+            round.number === currentRound,
+        )
+        .sort((a, b) => a.number - b.number),
+    [snapshot, currentRound],
+  );
+
+  return (
+    <>
+      <div className="pass-tab-card pass-standings-card">
+        <div className="pass-section-head">
+          <h2 id="pass-standings-heading" className="surface-title">
+            Standings
+          </h2>
+          {standings.length > 0 ? (
+            <span className="pill pill--gold">{standings.length} PLAYERS</span>
+          ) : null}
+        </div>
+        {standings.length === 0 ? (
+          <p className="pass-empty" role="status">
+            Standings appear when Round 1 is shuffled.
+          </p>
+        ) : (
+          <table
+            className="pass-standings"
+            data-testid="pass-standings"
+            aria-labelledby="pass-standings-heading"
+          >
+            <caption className="sr-only">
+              Live standings — rank, player, wins and losses, match points and
+              OMW%.
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">#</th>
+                <th scope="col">Player</th>
+                <th scope="col">W-L</th>
+                <th scope="col">Pts</th>
+                <th scope="col">OMW%</th>
+              </tr>
+            </thead>
+            <tbody>
+              {standings.map((row, index) => {
+                const isMe =
+                  participantId !== null &&
+                  row.participant_id === participantId;
+                const cutAfter = cutAt !== null && index === cutAt - 1;
+                return (
+                  <Fragment key={row.participant_id}>
+                    <tr
+                      className={
+                        "pass-standings__row" + (isMe ? " is-me" : "")
+                      }
+                      data-me={isMe ? "true" : undefined}
+                    >
+                      <td className="pass-standings__num">{row.rank}</td>
+                      <td className="pass-standings__player">
+                        <div className="pass-standings__player-inner">
+                          <span className="pass-standings__name display-name">
+                            {row.display_name}
+                          </span>
+                          {isMe ? (
+                            <span className="pass-you-pill">YOU</span>
+                          ) : null}
+                        </div>
+                      </td>
+                      <td className="pass-standings__num">
+                        {row.wins}-{row.losses}
+                      </td>
+                      <td className="pass-standings__num">
+                        {row.match_points}
+                      </td>
+                      <td className="pass-standings__num">
+                        {formatStandingsPct(row.omw_pct)}
+                      </td>
+                    </tr>
+                    {cutAfter ? (
+                      <tr
+                        className="pass-standings__cut"
+                        data-testid="pass-top-cut"
+                      >
+                        <td colSpan={5}>TOP {cutAt} CUT</td>
+                      </tr>
+                    ) : null}
+                  </Fragment>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      <section
+        className="pass-tab-card pass-glance"
+        data-testid="pass-bracket-glance"
+        aria-labelledby="pass-glance-heading"
+      >
+        <div className="pass-section-head">
+          <h2 id="pass-glance-heading" className="surface-title">
+            Bracket glance
+          </h2>
+          <span className="pill">READ ONLY</span>
+        </div>
+        {rounds.length === 0 ? (
+          <p className="pass-empty" role="status">
+            Pairings appear when a round starts.
+          </p>
+        ) : (
+          rounds.map((round) => (
+            <section
+              key={round.id}
+              className="pass-glance__round"
+              aria-labelledby={`pass-glance-round-${round.number}`}
+            >
+              <h3
+                id={`pass-glance-round-${round.number}`}
+                className="pass-glance__round-head"
+              >
+                <span>ROUND {round.number}</span>
+                {round.stage !== "SWISS" ? (
+                  <span className="pass-glance__stage">
+                    {round.stage === "TOP_CUT" ? "TOP CUT" : "ELIMINATION"}
+                  </span>
+                ) : (
+                  <span className="pass-glance__stage pass-glance__stage--swiss">
+                    SWISS
+                  </span>
+                )}
+                <span className="pass-glance__round-status">
+                  {roundStatusLabel(round.status)}
+                </span>
+              </h3>
+              <div className="pass-glance__matches">
+                {[...round.matches]
+                  .sort((a, b) => a.match_index - b.match_index)
+                  .map((match) => (
+                    <GlanceMatchCard
+                      key={match.id}
+                      match={match}
+                      names={names}
+                      meId={participantId}
+                    />
+                  ))}
+              </div>
+            </section>
+          ))
+        )}
+      </section>
+    </>
+  );
+}
+
+/* ------------------------------------------------------------------ */
 /* Event pass (/t/:id/join)                                            */
 /* ------------------------------------------------------------------ */
 
@@ -299,6 +683,7 @@ function EventPass({
   const [name, setName] = useState("");
   const [reloadKey, setReloadKey] = useState(0);
   const [confirmLeave, setConfirmLeave] = useState(false);
+  const [tab, setTab] = useState<PassTab>("match");
   const expiredSessionRef = useRef<string | null>(null);
   const [matchToast, setMatchToast] = useState<PairingNotice | null>(() =>
     previewNotification ? buildPairingNotice(previewNotification) : null,
@@ -673,7 +1058,49 @@ function EventPass({
     );
   }
 
-  const tournamentPath = `/t/${encodeURIComponent(tournament.id)}`;
+  const participantId = me?.participant.id ?? null;
+  const myRank =
+    participantId === null
+      ? null
+      : (snapshot?.standings.find(
+          (row) => row.participant_id === participantId,
+        )?.rank ?? null);
+
+  /* One in-pass shell for every checked-in state: compact pass header,
+     the two-tab bar, and both panels. The player never leaves the pass. */
+  const joinedPass = (chip: string, matchContent: ReactNode) => (
+    <div className="participant-pass pass-shell">
+      <PassMasthead chip={chip} conn={conn} />
+      <PassTabs tab={tab} rank={myRank} onChange={setTab} />
+      {drop ? <DropBanner state={drop} /> : null}
+      <div
+        className="pass-panel"
+        role="tabpanel"
+        id="pass-panel-match"
+        aria-labelledby="pass-tab-match"
+        data-testid="pass-panel-match"
+        hidden={tab !== "match"}
+      >
+        {matchToast ? (
+          <MatchNotice
+            notice={matchToast}
+            onDismiss={() => setMatchToast(null)}
+          />
+        ) : null}
+        {matchContent}
+      </div>
+      <div
+        className="pass-panel"
+        role="tabpanel"
+        id="pass-panel-standings"
+        aria-labelledby="pass-tab-standings"
+        data-testid="pass-panel-standings"
+        hidden={tab !== "standings"}
+      >
+        <StandingsTab snapshot={snapshot} participantId={participantId} />
+      </div>
+    </div>
+  );
 
   /* ---- Completed: champion + personal final record --------------- */
   if (tournament.state === "COMPLETED") {
@@ -686,46 +1113,49 @@ function EventPass({
           (row) => row.participant_id === me.participant.id,
         ) ?? null
       : null;
-    return (
-      <div className="participant-pass pass-shell">
-        <PassMasthead chip="FINAL RESULT" conn={conn} bracketHref={tournamentPath} />
-        {drop ? <DropBanner state={drop} /> : null}
-        <section className="pass-card" aria-labelledby="pass-complete-heading">
-          <div className="pass-status-row">
-            <span className="round-pill">FINAL</span>
+    return joinedPass(
+      "FINAL RESULT",
+      <section className="pass-card" aria-labelledby="pass-complete-heading">
+        <div className="pass-status-row">
+          <span className="round-pill">FINAL</span>
+        </div>
+        <span className="stamp">CHAMPION</span>
+        <h1 id="pass-complete-heading" className="surface-title">
+          {champion ? champion.display_name : tournament.name}
+        </h1>
+        <p className="pass-reason">
+          {champion ? "Tournament champion" : "Tournament complete"}
+        </p>
+        {mine ? (
+          <div
+            className="opponent-plate"
+            role="group"
+            aria-label="Your final result"
+          >
+            <span>
+              <strong>Final rank #{mine.rank}</strong> · W-L {mine.wins}-
+              {mine.losses} · Pts {mine.match_points} · OMW%{" "}
+              {mine.omw_pct.toFixed(1)}
+            </span>
           </div>
-          <span className="stamp">CHAMPION</span>
-          <h1 id="pass-complete-heading" className="surface-title">
-            {champion ? champion.display_name : tournament.name}
-          </h1>
-          <p className="pass-reason">
-            {champion ? "Tournament champion" : "Tournament complete"}
+        ) : null}
+        <p className="pass-hint">Pass expired — this browser is disconnected.</p>
+        <button
+          type="button"
+          className="btn btn-primary full-width pass-final-standings"
+          data-testid="view-final-standings"
+          aria-controls="pass-panel-standings"
+          onClick={() => setTab("standings")}
+        >
+          View Final Standings
+        </button>
+        {me ? leaveControl : null}
+        {actionError ? (
+          <p className="field-error" role="alert">
+            {actionError}
           </p>
-          {mine ? (
-            <div
-              className="opponent-plate"
-              role="group"
-              aria-label="Your final result"
-            >
-              <span>
-                <strong>Final rank #{mine.rank}</strong> · W-L {mine.wins}-
-                {mine.losses} · Pts {mine.match_points} · OMW%{" "}
-                {mine.omw_pct.toFixed(1)}
-              </span>
-            </div>
-          ) : null}
-          <p className="pass-hint">Pass expired — this browser is disconnected.</p>
-          <a className="btn btn-primary full-width" href={tournamentPath}>
-            View Full Bracket
-          </a>
-          {me ? leaveControl : null}
-          {actionError ? (
-            <p className="field-error" role="alert">
-              {actionError}
-            </p>
-          ) : null}
-        </section>
-      </div>
+        ) : null}
+      </section>,
     );
   }
 
@@ -843,97 +1273,88 @@ function EventPass({
   const footer = () => (
     <div className="pass-footer-row">
       <div className="pass-footer-row__actions">
-        <a className="btn btn-ghost" href={tournamentPath}>
-          View Full Bracket
-        </a>
         {leaveControl}
       </div>
+      <a
+        className="privacy-link pass-footer-privacy"
+        href={COOKIE_DISCLOSURE.link.href}
+      >
+        {COOKIE_DISCLOSURE.link.label}
+      </a>
     </div>
   );
 
   if (participant.status === "DROPPED") {
-    return (
-      <div className="participant-pass pass-shell">
-        <PassMasthead chip="EVENT PASS" conn={conn} bracketHref={tournamentPath} />
-        {drop ? <DropBanner state={drop} /> : null}
-        <section className="pass-card" aria-labelledby="pass-dropped-heading">
-          {statusRow(roundLabel)}
-          <span className="stamp">DROPPED</span>
-          <h1 id="pass-dropped-heading" className="surface-title">
-            You are no longer paired
-          </h1>
-          <p className="pass-name display-name">{displayName}</p>
-          <p className="pass-reason">
-            Dropped by the organizer — ask the counter to re-enter.
-          </p>
-          {actionErrorNode}
-          {footer()}
-        </section>
-      </div>
+    return joinedPass(
+      "EVENT PASS",
+      <section className="pass-card" aria-labelledby="pass-dropped-heading">
+        {statusRow(roundLabel)}
+        <span className="stamp">DROPPED</span>
+        <h1 id="pass-dropped-heading" className="surface-title">
+          You are no longer paired
+        </h1>
+        <p className="pass-name display-name">{displayName}</p>
+        <p className="pass-reason">
+          Dropped by the organizer — ask the counter to re-enter.
+        </p>
+        {actionErrorNode}
+        {footer()}
+      </section>,
     );
   }
 
   if (tournament.state === "LOBBY") {
-    return (
-      <div className="participant-pass pass-shell">
-        <PassMasthead chip="EVENT PASS" conn={conn} bracketHref={tournamentPath} />
-        {drop ? <DropBanner state={drop} /> : null}
-        <section className="pass-card" aria-labelledby="pass-checked-in">
-          {statusRow("LOBBY")}
-          <span className="stamp">CHECKED IN</span>
-          <h1 id="pass-checked-in" className="surface-title">
-            CHECKED IN
-          </h1>
-          <p className="pass-name display-name">{displayName}</p>
-          <p className="pass-reason">
-            Waiting for Round 1 · {activeCount} checked in
-          </p>
-          <div className="pass-alerts">
-            {alertPermission === "granted" ? (
-              <span className="pill pill--live">Match Alerts On</span>
-            ) : alertPermission === "denied" ? (
-              <span className="pill pill--muted">Notifications blocked in this browser</span>
-            ) : alertPermission === "unsupported" ? null : (
-              <button
-                type="button"
-                className="btn"
-                onClick={() => void enableMatchAlerts()}
-              >
-                Enable Match Alerts
-              </button>
-            )}
-          </div>
-          {actionErrorNode}
-          {footer()}
-        </section>
-      </div>
+    return joinedPass(
+      "EVENT PASS",
+      <section className="pass-card" aria-labelledby="pass-checked-in">
+        {statusRow("LOBBY")}
+        <span className="stamp">CHECKED IN</span>
+        <h1 id="pass-checked-in" className="surface-title">
+          CHECKED IN
+        </h1>
+        <p className="pass-name display-name">{displayName}</p>
+        <p className="pass-reason">
+          Waiting for Round 1 · {activeCount} checked in
+        </p>
+        <div className="pass-alerts">
+          {alertPermission === "granted" ? (
+            <span className="pill pill--live">Match Alerts On</span>
+          ) : alertPermission === "denied" ? (
+            <span className="pill pill--muted">Notifications blocked in this browser</span>
+          ) : alertPermission === "unsupported" ? null : (
+            <button
+              type="button"
+              className="btn"
+              onClick={() => void enableMatchAlerts()}
+            >
+              Enable Match Alerts
+            </button>
+          )}
+        </div>
+        {actionErrorNode}
+        {footer()}
+      </section>,
     );
   }
 
   /* ---- BYE this round -------------------------------------------- */
   const isBye = me.bye || currentMatch?.status === "BYE";
   if (isBye) {
-    return (
-      <div className="participant-pass pass-shell">
-        {matchToast ? (
-          <MatchNotice notice={matchToast} onDismiss={() => setMatchToast(null)} />
-        ) : null}
-        <PassMasthead chip="EVENT PASS" conn={conn} bracketHref={tournamentPath} />
-        {drop ? <DropBanner state={drop} /> : null}
-        <section className="pass-card" aria-labelledby="pass-bye-heading">
-          {statusRow(roundLabel)}
-          <div className="pass-hero" style={{ background: "var(--gold)" }}>
-            <span className="stamp">BYE</span>
-            <h1 id="pass-bye-heading" className="surface-title">
-              BYE THIS ROUND
-            </h1>
-            <p className="pass-name display-name">{displayName}</p>
-            <div className="bye-plate">Auto win — enjoy the break.</div>
-          </div>
-          {actionErrorNode}
-          {footer()}
-        </section>
-      </div>
+    return joinedPass(
+      "EVENT PASS",
+      <section className="pass-card" aria-labelledby="pass-bye-heading">
+        {statusRow(roundLabel)}
+        <div className="pass-hero" style={{ background: "var(--gold)" }}>
+          <span className="stamp">BYE</span>
+          <h1 id="pass-bye-heading" className="surface-title">
+            BYE THIS ROUND
+          </h1>
+          <p className="pass-name display-name">{displayName}</p>
+          <div className="bye-plate">Auto win — enjoy the break.</div>
+        </div>
+        {actionErrorNode}
+        {footer()}
+      </section>,
     );
   }
 
@@ -944,22 +1365,19 @@ function EventPass({
       entryRound > tournament.current_round
         ? `Checked in for Round ${entryRound}.`
         : "Standing by for the next pairing.";
-    return (
-      <div className="participant-pass pass-shell">
-        <PassMasthead chip="EVENT PASS" conn={conn} bracketHref={tournamentPath} />
-        {drop ? <DropBanner state={drop} /> : null}
-        <section className="pass-card" aria-labelledby="pass-waiting-heading">
-          {statusRow(roundLabel)}
-          <span className="stamp">STANDING BY</span>
-          <h1 id="pass-waiting-heading" className="surface-title">
-            Waiting for the next round
-          </h1>
-          <p className="pass-name display-name">{displayName}</p>
-          <p className="pass-reason">{waitingText}</p>
-          {actionErrorNode}
-          {footer()}
-        </section>
-      </div>
+    return joinedPass(
+      "EVENT PASS",
+      <section className="pass-card" aria-labelledby="pass-waiting-heading">
+        {statusRow(roundLabel)}
+        <span className="stamp">STANDING BY</span>
+        <h1 id="pass-waiting-heading" className="surface-title">
+          Waiting for the next round
+        </h1>
+        <p className="pass-name display-name">{displayName}</p>
+        <p className="pass-reason">{waitingText}</p>
+        {actionErrorNode}
+        {footer()}
+      </section>,
     );
   }
 
@@ -1113,35 +1531,29 @@ function EventPass({
     );
   }
 
-  return (
-    <div className="participant-pass pass-shell">
-      {matchToast ? (
-        <MatchNotice notice={matchToast} onDismiss={() => setMatchToast(null)} />
-      ) : null}
-      <PassMasthead chip="EVENT PASS" conn={conn} bracketHref={tournamentPath} />
-      {drop ? <DropBanner state={drop} /> : null}
-      <section className="pass-card" aria-labelledby="pass-match-heading">
-        {statusRow(roundLabel)}
-        <h1 id="pass-match-heading" className="sr-only">
-          Your match
-        </h1>
-        <p className="pass-name display-name">{displayName}</p>
-        <div className="pass-hero">
-          <p className="pass-hero-label">YOUR TABLE</p>
-          <div className="hero-table-number">
-            <span className="sr-only">Table </span>
-            <span aria-hidden="true">#</span>
-            {match.table_number ?? "—"}
-          </div>
-          <p className="opponent-plate">
-            vs <strong className="opponent-name">{opponentName}</strong>
-          </p>
+  return joinedPass(
+    "EVENT PASS",
+    <section className="pass-card" aria-labelledby="pass-match-heading">
+      {statusRow(roundLabel)}
+      <h1 id="pass-match-heading" className="sr-only">
+        Your match
+      </h1>
+      <p className="pass-name display-name">{displayName}</p>
+      <div className="pass-hero">
+        <p className="pass-hero-label">YOUR TABLE</p>
+        <div className="hero-table-number">
+          <span className="sr-only">Table </span>
+          <span aria-hidden="true">#</span>
+          {match.table_number ?? "—"}
         </div>
-        {actionArea}
-        {actionErrorNode}
-        {footer()}
-      </section>
-    </div>
+        <p className="opponent-plate">
+          vs <strong className="opponent-name">{opponentName}</strong>
+        </p>
+      </div>
+      {actionArea}
+      {actionErrorNode}
+      {footer()}
+    </section>,
   );
 }
 

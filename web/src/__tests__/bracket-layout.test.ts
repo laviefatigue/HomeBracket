@@ -1,13 +1,18 @@
 import { describe, expect, it } from "vitest";
 import {
+  ARENA_COLUMN_GAP,
+  ARENA_COLUMN_WIDTH,
+  ARENA_MATCH_GAP,
   COLUMN_GAP,
   MATCH_CARD_HEIGHTS,
   MATCH_HEADER_HEIGHTS,
   MATCH_SEAT_HEIGHTS,
+  ORTHOGONAL_PATH_PATTERN,
   ROUND_COLUMN_WIDTH,
   SEED_CHIP_HEIGHT,
   SEED_CHIP_WIDTH,
   bracketSeedOrder,
+  computeArenaBracketLayout,
   computeBracketLayout,
   selectMatchTier,
 } from "../layout/bracketLayout";
@@ -380,5 +385,233 @@ describe("bracket layout: determinism + structural revision", () => {
       expect(cards[i]!.y).toBeGreaterThanOrEqual(cards[i - 1]!.y + cards[i - 1]!.height + 24);
     }
     expect(layout.cards.every((card) => card.height === 128)).toBe(true);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Symmetrical NCAA / DBZ Tenkaichi Arena bracket layout              */
+/* ------------------------------------------------------------------ */
+
+const ARENA_FIELD_SIZES = [2, 4, 8, 16] as const;
+const CURVE_OR_DIAGONAL_COMMANDS = /[LCAQSTlcaqst]/;
+
+/** Complete linked elimination/top-cut tree: 2, 4, 8, or 16 players. */
+function arenaTreeRounds(
+  fieldSize: (typeof ARENA_FIELD_SIZES)[number],
+  stage: "ELIMINATION" | "TOP_CUT" = "ELIMINATION",
+  status: MatchStatus = "OPEN",
+): RoundView[] {
+  const totalRounds = Math.round(Math.log2(fieldSize));
+  const prefix = stage === "TOP_CUT" ? "tc" : "el";
+  return Array.from({ length: totalRounds }, (_, roundIndex) => {
+    const matchCount = fieldSize / 2 ** (roundIndex + 1);
+    const matches = Array.from({ length: matchCount }, (_, matchIndex) =>
+      match(
+        `${prefix}-r${roundIndex}-m${matchIndex}`,
+        matchIndex,
+        status,
+        roundIndex < totalRounds - 1
+          ? `${prefix}-r${roundIndex + 1}-m${Math.floor(matchIndex / 2)}`
+          : null,
+        roundIndex < totalRounds - 1 ? ((matchIndex % 2) as 0 | 1) : null,
+      ),
+    );
+    return round(`${prefix}-r${roundIndex}`, roundIndex + 1, stage, matches);
+  });
+}
+
+describe("bracket layout: symmetrical NCAA / DBZ Arena", () => {
+  it("keeps Block A strictly left and Block B strictly right of the Center Grand Final for 2/4/8/16-player trees", () => {
+    for (const fieldSize of ARENA_FIELD_SIZES) {
+      const label = `${fieldSize}-player`;
+      const rounds = arenaTreeRounds(fieldSize);
+      const layout = computeArenaBracketLayout(rounds);
+      const centerColumn = layout.columns.find((column) => column.side === "center");
+
+      expect(centerColumn, label).toBeTruthy();
+      expect(centerColumn!.blockLabel, label).toBe("GRAND FINAL");
+
+      const centerCards = layout.cards.filter((card) => card.side === "center");
+      const grandFinal = centerCards[0];
+      expect(centerCards, label).toHaveLength(1);
+      expect(grandFinal!.columnIndex, label).toBe(centerColumn!.columnIndex);
+      expect(grandFinal!.roundIndex, label).toBe(rounds.length - 1);
+      expect(grandFinal!.x, label).toBe(centerColumn!.x);
+      expect(grandFinal!.width, label).toBe(ARENA_COLUMN_WIDTH);
+      expect(layout.cards, label).toHaveLength(fieldSize - 1);
+
+      const leftCards = layout.cards.filter((card) => card.side === "left");
+      const rightCards = layout.cards.filter((card) => card.side === "right");
+      expect(leftCards, label).toHaveLength(fieldSize / 2 - 1);
+      expect(rightCards, label).toHaveLength(fieldSize / 2 - 1);
+      for (const card of leftCards) {
+        expect(
+          card.x + card.width,
+          `${label} ${card.matchId} sits left of the Grand Final`,
+        ).toBeLessThan(grandFinal!.x);
+      }
+      for (const card of rightCards) {
+        expect(card.x, `${label} ${card.matchId} sits right of the Grand Final`).toBeGreaterThan(
+          grandFinal!.x + grandFinal!.width,
+        );
+      }
+
+      // Left and right columns mirror one another around the Center Grand Final column.
+      const leftColumns = layout.columns.filter((column) => column.side === "left");
+      expect(leftColumns, label).toHaveLength(rounds.length - 1);
+      for (const leftColumn of leftColumns) {
+        const rightColumn = layout.columns.find(
+          (column) => column.side === "right" && column.roundIndex === leftColumn.roundIndex,
+        );
+        expect(rightColumn, `${label} round ${leftColumn.roundIndex}`).toBeTruthy();
+        expect(leftColumn.blockLabel, label).toBe("BLOCK A");
+        expect(rightColumn!.blockLabel, label).toBe("BLOCK B");
+        expect(leftColumn.x + rightColumn!.x, label).toBeCloseTo(centerColumn!.x * 2, 8);
+      }
+
+      // The Champion Crown / Throne anchors directly above the Grand Final.
+      expect(layout.throne, label).toBeTruthy();
+      expect(layout.throne!.finalMatchId, label).toBe(grandFinal!.matchId);
+      expect(layout.throne!.centerX, label).toBeCloseTo(grandFinal!.centerX, 8);
+      expect(layout.throne!.y + layout.throne!.height, label).toBeLessThan(grandFinal!.y);
+      expect(layout.throne!.path, label).toMatch(ORTHOGONAL_PATH_PATTERN);
+
+      // Opening-round wing cards keep the deterministic Arena leaf pitch.
+      const openingLeft = leftCards
+        .filter((card) => card.roundIndex === 0)
+        .sort((a, b) => a.matchIndex - b.matchIndex);
+      for (let i = 1; i < openingLeft.length; i += 1) {
+        expect(openingLeft[i]!.y - openingLeft[i - 1]!.y, label).toBeCloseTo(
+          openingLeft[i]!.height + ARENA_MATCH_GAP,
+          8,
+        );
+      }
+    }
+  });
+
+  it("emits only orthogonal M-H-V-H elbows and seed lanes for every field size", () => {
+    for (const fieldSize of ARENA_FIELD_SIZES) {
+      const layout = computeArenaBracketLayout(arenaTreeRounds(fieldSize), {
+        includeSeedLanes: true,
+      });
+      const paths = [
+        ...layout.elbows.map((elbow) => ({ kind: "elbow", path: elbow.path })),
+        ...layout.seedLanes.map((lane) => ({ kind: "seed lane", path: lane.path })),
+      ];
+      expect(paths.length, `${fieldSize}-player`).toBeGreaterThan(0);
+      if (fieldSize > 2) expect(layout.elbows.length, `${fieldSize}-player`).toBeGreaterThan(0);
+
+      for (const { kind, path } of paths) {
+        const context = `${fieldSize}-player ${kind}: ${path}`;
+        expect(path, context).toMatch(ORTHOGONAL_PATH_PATTERN);
+        expect(path, context).not.toMatch(CURVE_OR_DIAGONAL_COMMANDS);
+        expect(path, context).toMatch(
+          /^M\s+-?[\d.]+\s+-?[\d.]+(\s+H\s+-?[\d.]+\s+V\s+-?[\d.]+\s+H\s+-?[\d.]+)+$/,
+        );
+      }
+      if (layout.throne) {
+        expect(layout.throne.path).toMatch(ORTHOGONAL_PATH_PATTERN);
+        expect(layout.throne.path).not.toMatch(CURVE_OR_DIAGONAL_COMMANDS);
+      }
+    }
+  });
+
+  it("has zero x/y/width/height drift across all seven MatchStatus values", () => {
+    expect(MATCH_STATUSES).toHaveLength(7);
+    for (const fieldSize of ARENA_FIELD_SIZES) {
+      const baseline = computeArenaBracketLayout(
+        arenaTreeRounds(fieldSize, "ELIMINATION", "OPEN"),
+        { includeSeedLanes: true },
+      );
+      for (const status of MATCH_STATUSES) {
+        const label = `${fieldSize}-player ${status}`;
+        const layout = computeArenaBracketLayout(
+          arenaTreeRounds(fieldSize, "ELIMINATION", status),
+          { includeSeedLanes: true },
+        );
+        expect(layout, label).toEqual(baseline);
+        expect(layout.layoutRev, label).toBe(baseline.layoutRev);
+
+        layout.cards.forEach((card, index) => {
+          const reference = baseline.cards[index]!;
+          const context = `${label} ${card.matchId}`;
+          expect(card.matchId, context).toBe(reference.matchId);
+          expect(card.x - reference.x, `${context} x drift`).toBe(0);
+          expect(card.y - reference.y, `${context} y drift`).toBe(0);
+          expect(card.width - reference.width, `${context} width drift`).toBe(0);
+          expect(card.height - reference.height, `${context} height drift`).toBe(0);
+        });
+        layout.seedLanes.forEach((lane, index) => {
+          const reference = baseline.seedLanes[index]!;
+          const context = `${label} seed ${lane.label}`;
+          expect(lane.x - reference.x, `${context} x drift`).toBe(0);
+          expect(lane.y - reference.y, `${context} y drift`).toBe(0);
+          expect(lane.width - reference.width, `${context} width drift`).toBe(0);
+          expect(lane.height - reference.height, `${context} height drift`).toBe(0);
+        });
+      }
+    }
+  });
+
+  it("gives Top 4 #1/#4 on Block A and #2/#3 on Block B, and Top 8 #1/#8/#4/#5 left with #2/#7/#3/#6 right", () => {
+    const top4 = computeArenaBracketLayout(arenaTreeRounds(4, "TOP_CUT"), {
+      includeSeedLanes: true,
+    });
+    expect(top4.seedLanes.filter((lane) => lane.side === "left").map((lane) => lane.label)).toEqual([
+      "#1",
+      "#4",
+    ]);
+    expect(top4.seedLanes.filter((lane) => lane.side === "right").map((lane) => lane.label)).toEqual([
+      "#2",
+      "#3",
+    ]);
+
+    const top8 = computeArenaBracketLayout(arenaTreeRounds(8, "TOP_CUT"), {
+      includeSeedLanes: true,
+    });
+    expect(top8.seedLanes.filter((lane) => lane.side === "left").map((lane) => lane.label)).toEqual([
+      "#1",
+      "#8",
+      "#4",
+      "#5",
+    ]);
+    expect(top8.seedLanes.filter((lane) => lane.side === "right").map((lane) => lane.label)).toEqual([
+      "#2",
+      "#7",
+      "#3",
+      "#6",
+    ]);
+
+    for (const layout of [top4, top8]) {
+      for (const lane of layout.seedLanes) {
+        const target = layout.cards.find((card) => card.matchId === lane.targetMatchId)!;
+        expect(target, lane.label).toBeTruthy();
+        if (lane.side === "left") {
+          expect(lane.x, lane.label).toBe(0);
+          expect(target.x - (lane.x + lane.width), lane.label).toBe(ARENA_COLUMN_GAP);
+        } else {
+          expect(lane.x - (target.x + target.width), lane.label).toBe(ARENA_COLUMN_GAP);
+        }
+      }
+    }
+  });
+
+  it("defaults seed lanes on only for the single-round 2-player tree (#1 left, #2 right)", () => {
+    const twoPlayer = computeArenaBracketLayout(arenaTreeRounds(2));
+    expect(twoPlayer.cards).toHaveLength(1);
+    expect(twoPlayer.cards[0]!.side).toBe("center");
+    expect(twoPlayer.elbows).toHaveLength(0);
+    expect(twoPlayer.seedLanes.map((lane) => [lane.side, lane.label])).toEqual([
+      ["left", "#1"],
+      ["right", "#2"],
+    ]);
+    expect(twoPlayer.throne?.finalMatchId).toBe(twoPlayer.cards[0]!.matchId);
+
+    const fourPlayerDefault = computeArenaBracketLayout(arenaTreeRounds(4));
+    expect(fourPlayerDefault.seedLanes).toHaveLength(0);
+    const fourPlayerSeeded = computeArenaBracketLayout(arenaTreeRounds(4), {
+      includeSeedLanes: true,
+    });
+    expect(fourPlayerSeeded.seedLanes).toHaveLength(4);
   });
 });

@@ -3,7 +3,7 @@ use axum::{
     body::Body,
     http::{Request, StatusCode},
 };
-use hb_core::domain::{Format, MatchStatus, TournamentStatus};
+use hb_core::domain::{Format, MatchStatus, RoundStage, RoundStatus, TournamentStatus};
 use hb_server::{AppState, config::Config};
 use hb_store::{CreateTournamentParams, Store, StoreError};
 use std::sync::Arc;
@@ -89,15 +89,133 @@ async fn demo_seed_and_headers_are_present() {
     );
     assert_eq!(x.headers()["x-frame-options"], "SAMEORIGIN");
     let items = s.store.list_tournaments(None, None).unwrap();
-    assert_eq!(items.len(), 3);
+    assert_eq!(items.len(), 4);
     for name in [
         "Friday Night Swiss",
+        "Holiday Knockout",
         "Store Championship",
         "Summer Showdown",
     ] {
         assert!(items.iter().any(|x| x.name == name));
     }
 }
+
+#[tokio::test]
+async fn demo_seeds_holiday_knockout_bracket() {
+    let store = Store::open_in_memory().unwrap();
+    let seed = hb_server::demo::seed_demo_store(&store, hb_server::demo::DEMO_PASSCODE).unwrap();
+
+    // DemoSeedSummary serializes the fourth tournament id alongside the other three.
+    let summary = serde_json::to_value(&seed).unwrap();
+    for key in ["lobby_id", "live_id", "past_id", "knockout_id"] {
+        assert!(
+            summary[key].as_str().is_some(),
+            "DemoSeedSummary JSON missing {key}: {summary}"
+        );
+    }
+    assert_eq!(
+        summary["knockout_id"].as_str(),
+        Some(seed.knockout_id.as_str()),
+        "DemoSeedSummary JSON knockout_id mismatch: {summary}"
+    );
+
+    let tour = store.get_tournament(&seed.knockout_id).unwrap();
+    assert_eq!(tour.name, "Holiday Knockout");
+    assert_eq!(tour.series_tag.as_deref(), Some("HOLIDAY"));
+    assert_eq!(tour.format, Format::SingleElimination);
+    assert_eq!(tour.state, TournamentStatus::InProgress);
+    assert_eq!(tour.participant_count, 8);
+    assert_eq!(tour.tables_count, Some(4));
+    assert_eq!(
+        tour.seed, 2025,
+        "the deterministic knockout seed must be pinned"
+    );
+
+    let snap = store.get_snapshot(&tour.id, None).unwrap();
+    assert_eq!(
+        snap.participants
+            .iter()
+            .map(|p| p.display_name.as_str())
+            .collect::<Vec<_>>(),
+        vec!["Maya", "Sam", "Rin", "Diego", "Ada", "Kofi", "June", "Pax"],
+        "8-player Holiday Knockout roster must preserve join/seed order"
+    );
+    assert_eq!(
+        snap.rounds.len(),
+        3,
+        "an 8-player knockout pre-creates all 3 elimination rounds"
+    );
+    let (qf, sf, fin) = (&snap.rounds[0], &snap.rounds[1], &snap.rounds[2]);
+    assert_eq!(
+        (qf.number, sf.number, fin.number),
+        (1, 2, 3),
+        "rounds must be Quarterfinals, Semifinals, Final"
+    );
+    assert_eq!(
+        (qf.matches.len(), sf.matches.len(), fin.matches.len()),
+        (4, 2, 1)
+    );
+    assert_eq!(qf.stage, RoundStage::Elimination);
+    assert_eq!(qf.status, RoundStatus::Active);
+    assert_eq!(sf.status, RoundStatus::Scheduled);
+    assert_eq!(fin.status, RoundStatus::Scheduled);
+
+    let qf_statuses: Vec<MatchStatus> = qf.matches.iter().map(|m| m.status).collect();
+    assert_eq!(
+        qf_statuses,
+        vec![
+            MatchStatus::Confirmed,
+            MatchStatus::PendingConfirm,
+            MatchStatus::Confirmed,
+            MatchStatus::Open
+        ],
+        "Quarterfinal states: {qf_statuses:?}"
+    );
+    assert_eq!(
+        qf.matches
+            .iter()
+            .map(|m| m.submission_count)
+            .collect::<Vec<_>>(),
+        vec![2, 1, 2, 0],
+        "Quarterfinal submission counts"
+    );
+    assert_eq!(
+        qf.matches[3].table_number,
+        Some(4),
+        "the open QF match must be in play on table 4"
+    );
+
+    let pid = |name: &str| {
+        snap.participants
+            .iter()
+            .find(|p| p.display_name == name)
+            .unwrap()
+            .id
+            .clone()
+    };
+    assert_eq!(qf.matches[0].winner_id, Some(pid("Maya")));
+    assert_eq!(qf.matches[1].winner_id, None);
+    assert_eq!(qf.matches[2].winner_id, Some(pid("June")));
+    assert_eq!(qf.matches[3].winner_id, None);
+
+    assert_eq!(
+        sf.matches[0].seats.len(),
+        1,
+        "SF 0 must hold exactly the QF 0 winner"
+    );
+    assert_eq!(sf.matches[0].seats[0].slot, 0);
+    assert_eq!(sf.matches[0].seats[0].participant_id, pid("Maya"));
+    assert_eq!(
+        sf.matches[1].seats.len(),
+        1,
+        "SF 1 must hold exactly the QF 2 winner"
+    );
+    assert_eq!(sf.matches[1].seats[0].slot, 0);
+    assert_eq!(sf.matches[1].seats[0].participant_id, pid("June"));
+    assert_eq!(sf.matches[0].status, MatchStatus::Scheduled);
+    assert_eq!(sf.matches[1].status, MatchStatus::Scheduled);
+}
+
 #[tokio::test]
 async fn demo_unlock_walkin_phone_and_reset_work() {
     let (r, s) = app(true);
@@ -166,7 +284,7 @@ async fn demo_unlock_walkin_phone_and_reset_work() {
                 .unwrap()
         )
     );
-    assert_eq!(s.store.list_tournaments(None, None).unwrap().len(), 3);
+    assert_eq!(s.store.list_tournaments(None, None).unwrap().len(), 4);
 }
 #[tokio::test]
 async fn demo_mutations_are_csrf_protected() {
@@ -235,7 +353,7 @@ async fn demo_startup_and_reset_never_touch_configured_disk_db() {
     let _ = axum::body::to_bytes(reset.into_body(), usize::MAX)
         .await
         .unwrap();
-    assert_eq!(state.store.list_tournaments(None, None).unwrap().len(), 3);
+    assert_eq!(state.store.list_tournaments(None, None).unwrap().len(), 4);
 
     // Re-open the real disk DB and prove existing production data is untouched.
     let real = Store::open(&disk_db).unwrap();
@@ -294,6 +412,7 @@ async fn demo_reset_concurrent_requests_stay_clean_and_serialized() {
         assert!(v["lobby_id"].as_str().is_some(), "body: {v}");
         assert!(v["live_id"].as_str().is_some(), "body: {v}");
         assert!(v["past_id"].as_str().is_some(), "body: {v}");
+        assert!(v["knockout_id"].as_str().is_some(), "body: {v}");
         let cookie = cookie.expect("reset must set the organizer cookie");
         assert!(cookie.to_str().unwrap().starts_with("hb_admin="));
         completed += 1;
@@ -303,15 +422,20 @@ async fn demo_reset_concurrent_requests_stay_clean_and_serialized() {
     let tours = s.store.list_tournaments(None, None).unwrap();
     assert_eq!(
         tours.len(),
-        3,
-        "expected exactly the 3 seeded tournaments, got {:?}",
+        4,
+        "expected exactly the 4 seeded tournaments, got {:?}",
         tours.iter().map(|t| t.name.as_str()).collect::<Vec<_>>()
     );
     let mut names: Vec<&str> = tours.iter().map(|t| t.name.as_str()).collect();
     names.sort_unstable();
     assert_eq!(
         names,
-        vec!["Friday Night Swiss", "Store Championship", "Summer Showdown"]
+        vec![
+            "Friday Night Swiss",
+            "Holiday Knockout",
+            "Store Championship",
+            "Summer Showdown"
+        ]
     );
 
     let friday = tours
@@ -365,7 +489,7 @@ async fn demo_reset_failure_preserves_existing_store() {
     let store = Store::open_in_memory().unwrap();
     hb_server::demo::seed_demo_store(&store, hb_server::demo::DEMO_PASSCODE).unwrap();
     let tours = store.list_tournaments(None, None).unwrap();
-    assert_eq!(tours.len(), 3);
+    assert_eq!(tours.len(), 4);
     let lobby = tours
         .iter()
         .find(|t| t.name == "Friday Night Swiss")
@@ -388,7 +512,7 @@ async fn demo_reset_failure_preserves_existing_store() {
     // The existing store is preserved exactly: same tournaments, same sentinel
     // walk-in player, same revisions and rounds.
     let after_tours = store.list_tournaments(None, None).unwrap();
-    assert_eq!(after_tours.len(), 3);
+    assert_eq!(after_tours.len(), 4);
     let after = store.get_snapshot(&lobby.id, None).unwrap();
     assert_eq!(after.participants.len(), 6);
     assert!(

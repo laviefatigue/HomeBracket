@@ -9,6 +9,7 @@ pub struct DemoSeedSummary {
     pub lobby_id: String,
     pub live_id: String,
     pub past_id: String,
+    pub knockout_id: String,
 }
 #[derive(Clone, Debug, Serialize)]
 pub struct SimulateReportsOutcome {
@@ -158,10 +159,61 @@ pub fn seed_demo_store(store: &Store, passcode: &str) -> Result<DemoSeedSummary,
             report(store, &past.id, &m.id, b, a)?;
         }
     }
+    let knockout = store.create_tournament(CreateTournamentParams {
+        name: "Holiday Knockout".into(),
+        series_tag: Some("HOLIDAY".into()),
+        format: Some(Format::SingleElimination),
+        round_count: None,
+        top_cut_size: None,
+        tables_count: Some(4),
+        max_participants: None,
+        preset_id: None,
+        pin_to_tv: false,
+    })?;
+    add(
+        store,
+        &knockout.id,
+        &["Maya", "Sam", "Rin", "Diego", "Ada", "Kofi", "June", "Pax"],
+    )?;
+    store.start_tournament(&knockout.id, Some(2025))?;
+    let ko = store.get_snapshot(&knockout.id, None)?;
+    let quarterfinals = ko
+        .rounds
+        .iter()
+        .find(|r| r.number == 1)
+        .ok_or(StoreError::RoundNotComplete)?;
+    for m in &quarterfinals.matches {
+        let seat = |slot: u8| {
+            m.seats
+                .iter()
+                .find(|s| s.slot == slot)
+                .map(|s| s.participant_id.as_str())
+        };
+        let (Some(a), Some(b)) = (seat(0), seat(1)) else {
+            continue;
+        };
+        match m.match_index {
+            // Block A top: both players agree seat 0 wins -> advances to SF 0 slot 0.
+            0 => {
+                report(store, &knockout.id, &m.id, a, a)?;
+                report(store, &knockout.id, &m.id, b, a)?;
+            }
+            // Block A bottom: seat 0 reports only -> PENDING_CONFIRM (1/2).
+            1 => report(store, &knockout.id, &m.id, a, a)?,
+            // Block B top: upset, both players agree seat 1 wins -> advances to SF 1 slot 0.
+            2 => {
+                report(store, &knockout.id, &m.id, a, b)?;
+                report(store, &knockout.id, &m.id, b, b)?;
+            }
+            // Block B bottom: left OPEN, in play on table 4.
+            _ => {}
+        }
+    }
     Ok(DemoSeedSummary {
         lobby_id: lobby.id,
         live_id: live.id,
         past_id: past.id,
+        knockout_id: knockout.id,
     })
 }
 /// Build a fresh in-memory demo store and atomically swap its connection into

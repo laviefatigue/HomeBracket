@@ -259,6 +259,77 @@ function mixedStatusFixture(statuses: readonly MatchStatus[]): TournamentSnapsho
   });
 }
 
+function swissRoundOneProjectionFixture(): TournamentSnapshot {
+  return fixtureSnapshot({
+    id: "t-topcut-projected",
+    name: "Swiss R1 Projection",
+    currentRound: 1,
+    rounds: [
+      fixtureRound("r1", 1, "SWISS", "ACTIVE", [
+        fixtureMatch("r1-m0", "OPEN", 0, [1, 5]),
+        fixtureMatch("r1-m1", "OPEN", 1, [2, 6]),
+        fixtureMatch("r1-m2", "OPEN", 2, [3, 7]),
+        fixtureMatch("r1-m3", "OPEN", 3, [4, 8]),
+      ]),
+    ],
+    // Rank order intentionally differs from participant seed order so the
+    // projection provably uses live standings ranks, not the original seeds.
+    standings: fixtureStandings(8).map((row, index) => {
+      const sourceSeed = ((index + 4) % 8) + 1; // rank 1 -> p-5 (Ada), rank 4 -> p-8 (Pax)
+      return {
+        ...row,
+        participant_id: pid(sourceSeed),
+        display_name: NAMES[sourceSeed - 1] ?? row.display_name,
+        seed: sourceSeed,
+      };
+    }),
+  });
+}
+
+function connectorHighlightFixture(config: {
+  qfStatuses: [MatchStatus, MatchStatus, MatchStatus, MatchStatus];
+  overrideQf2?: boolean;
+}): TournamentSnapshot {
+  const qf = (
+    id: string,
+    index: number,
+    nextMatchId: string,
+    nextSlot: 0 | 1,
+  ): MatchView => {
+    const status = config.qfStatuses[index]!;
+    const matchView = fixtureMatch(id, status, index, [index * 2 + 1, index * 2 + 2]);
+    return {
+      ...matchView,
+      next_match_id: nextMatchId,
+      next_slot: nextSlot,
+      // A non-CONFIRMED match resolved by the organizer must still advance.
+      ...(index === 2 && config.overrideQf2
+        ? { resolved_by: "ADMIN_OVERRIDE" as const }
+        : {}),
+    };
+  };
+  return fixtureSnapshot({
+    id: "t-connector-highlight",
+    name: "Highlight Night",
+    format: "SINGLE_ELIMINATION",
+    rounds: [
+      fixtureRound("qf", 1, "ELIMINATION", "ACTIVE", [
+        qf("qf-0", 0, "sf-0", 0),
+        qf("qf-1", 1, "sf-0", 1),
+        qf("qf-2", 2, "sf-1", 0),
+        qf("qf-3", 3, "sf-1", 1),
+      ]),
+      fixtureRound("sf", 2, "ELIMINATION", "ACTIVE", [
+        { ...fixtureMatch("sf-0", "OPEN", 0, [1, 4]), next_match_id: "final-0", next_slot: 0 },
+        { ...fixtureMatch("sf-1", "OPEN", 1, [2, 3]), next_match_id: "final-0", next_slot: 1 },
+      ]),
+      fixtureRound("final", 3, "ELIMINATION", "SCHEDULED", [
+        fixtureMatch("final-0", "SCHEDULED", 0, []),
+      ]),
+    ],
+  });
+}
+
 function envelope(snapshot: TournamentSnapshot) {
   return { tournament_id: snapshot.tournament.id, revision: snapshot.tournament.revision, snapshot, me: null };
 }
@@ -600,5 +671,295 @@ describe("bracket stage: champion moment and live TV switch", () => {
     };
     const view = render(<BracketStage mode="tv" />);
     expect(view.container.textContent).toContain("WAITING FOR THE ORGANIZER TO PIN AN EVENT");
+  });
+});
+
+describe("bracket stage: symmetrical Arena layout", () => {
+  it("defaults Single Elimination to Block A / Center Grand Final / Block B with the champion crown", () => {
+    const view = render(
+      <BracketStage tournamentId="t-single-elim" previewSnapshot={singleElimFixture()} />,
+    );
+    const root = view.container.querySelector(".bracket-stage") as HTMLElement;
+    expect(root.dataset.layoutMode).toBe("arena");
+    expect(view.container.querySelector(".bracket-canvas--arena")).toBeTruthy();
+    expect(view.container.querySelector(".bracket-canvas--classic")).toBeNull();
+
+    const arenaZone = view.container.querySelector<HTMLElement>(
+      '.stage-zone--arena[data-zone="arena"]',
+    );
+    expect(arenaZone).toBeTruthy();
+    expect(arenaZone!.classList.contains("stage-zone--projected")).toBe(false);
+
+    expect(arenaZone!.querySelector(".arena-block-badge--left")?.textContent?.trim()).toBe("BLOCK A");
+    expect(arenaZone!.querySelector(".arena-block-badge--center")?.textContent).toContain(
+      "GRAND FINAL",
+    );
+    expect(arenaZone!.querySelector(".arena-block-badge--right")?.textContent?.trim()).toBe("BLOCK B");
+
+    // Center round header labels the Grand Final; each wing carries two mirrored columns.
+    const headers = Array.from(
+      arenaZone!.querySelectorAll<HTMLElement>(".round-header"),
+      (header) => [
+        header.dataset.side,
+        header.querySelector(".round-header__title")?.textContent,
+      ] as const,
+    );
+    expect(headers).toContainEqual(["center", "GRAND FINAL"]);
+    expect(headers.filter(([side]) => side === "left")).toHaveLength(2);
+    expect(headers.filter(([side]) => side === "right")).toHaveLength(2);
+
+    // Real match cards keep the mirrored geometry: Block A left, Block B right, final in the center.
+    const finalCard = arenaZone!.querySelector<HTMLElement>(
+      'article.match-card[data-match-id="final-0"]',
+    );
+    expect(finalCard).toBeTruthy();
+    const finalLeft = Number.parseFloat(finalCard!.style.left);
+    const finalRight = finalLeft + Number.parseFloat(finalCard!.style.width);
+    for (const id of ["qf-0", "qf-1", "sf-0"]) {
+      const card = arenaZone!.querySelector<HTMLElement>(
+        `article.match-card[data-match-id="${id}"]`,
+      )!;
+      const left = Number.parseFloat(card.style.left);
+      const right = left + Number.parseFloat(card.style.width);
+      expect(right, `${id} right edge`).toBeLessThan(finalLeft);
+    }
+    for (const id of ["qf-2", "qf-3", "sf-1"]) {
+      const card = arenaZone!.querySelector<HTMLElement>(
+        `article.match-card[data-match-id="${id}"]`,
+      )!;
+      expect(Number.parseFloat(card.style.left), `${id} left edge`).toBeGreaterThan(finalRight);
+    }
+
+    // The Champion Crown / Throne anchors directly above the Grand Final (still TBD while live).
+    const throne = arenaZone!.querySelector<HTMLElement>(".champion-plaque--arena");
+    expect(throne).toBeTruthy();
+    expect(throne!.classList.contains("champion-plaque--tbd")).toBe(true);
+    expect(throne!.querySelector(".champion-plaque__crown")?.textContent).toBe("\u265b");
+    expect(throne!.textContent).toContain("TBD CHAMPION");
+    const thronePath = arenaZone!.querySelector(".arena-throne-connector__path");
+    expect(thronePath).toBeTruthy();
+    expect(thronePath!.getAttribute("d") ?? "").toMatch(ORTHOGONAL_PATH_PATTERN);
+    expect(arenaZone!.querySelectorAll("article.match-card")).toHaveLength(7);
+  });
+});
+
+describe("bracket stage: pre-drawn projected Top-Cut Arena", () => {
+  it("pre-draws the projected Top-Cut bracket in Swiss Round 1 using standings seeds without inflating real match-card count", () => {
+    const view = render(
+      <BracketStage
+        tournamentId="t-topcut-projected"
+        previewSnapshot={swissRoundOneProjectionFixture()}
+      />,
+    );
+
+    // The only real cards are the four Swiss Round 1 matches.
+    expect(view.container.querySelectorAll("article.match-card")).toHaveLength(4);
+    expect(view.container.querySelectorAll(".match-card__strip")).toHaveLength(4);
+
+    // Swiss Round 1 renders the qualifiers first, with the full projected arena already below.
+    expect(view.container.querySelector(".stage-zones--swiss-first")).toBeTruthy();
+    expect(view.container.querySelector('.stage-zone--swiss[data-zone="swiss"]')).toBeTruthy();
+    const arenaZone = view.container.querySelector<HTMLElement>(
+      '.stage-zone--arena[data-zone="arena"]',
+    );
+    expect(arenaZone).toBeTruthy();
+    expect(arenaZone!.classList.contains("stage-zone--projected")).toBe(true);
+    expect(arenaZone!.querySelector(".stage-zone-banner__title")?.textContent).toContain(
+      "CHAMPIONSHIP TOP 4 ARENA \u00b7 PROJECTED BRACKET",
+    );
+    // Projected slots never masquerade as real match cards.
+    expect(arenaZone!.querySelectorAll("article.match-card")).toHaveLength(0);
+
+    const projected = Array.from(
+      arenaZone!.querySelectorAll<HTMLElement>("article.match-card-projected"),
+    );
+    expect(projected.map((card) => card.dataset.projectedId)).toEqual([
+      "proj-tc-r6-m0",
+      "proj-tc-r6-m1",
+      "proj-tc-r7-m0",
+    ]);
+    for (const card of projected) {
+      expect(card.dataset.projected).toBe("true");
+      expect(card.querySelector(".match-card__strip")).toBeNull();
+    }
+
+    // Semifinal projections carry live standings seeds #1/#4 and #2/#3.
+    const semis = projected.filter((card) =>
+      card.dataset.projectedId?.startsWith("proj-tc-r6-"),
+    );
+    expect(
+      semis.map((card) =>
+        Array.from(
+          card.querySelectorAll<HTMLElement>(".seat-seed-badge"),
+          (badge) => badge.dataset.seed,
+        ),
+      ),
+    ).toEqual([
+      ["1", "4"],
+      ["2", "3"],
+    ]);
+    expect(
+      semis.map((card) =>
+        Array.from(
+          card.querySelectorAll(".match-card-projected__name"),
+          (node) => node.textContent,
+        ),
+      ),
+    ).toEqual([
+      ["Ada", "Pax"],
+      ["Kofi", "June"],
+    ]);
+
+    // The four Top-Cut seed chips sit on the outer lanes around the projected arena.
+    expect(
+      Array.from(arenaZone!.querySelectorAll<HTMLElement>(".seed-chip"), (chip) => [
+        chip.dataset.side,
+        chip.textContent,
+      ]),
+    ).toEqual([
+      ["left", "#1"],
+      ["left", "#4"],
+      ["right", "#2"],
+      ["right", "#3"],
+    ]);
+
+    // The projected tree runs all the way to the 1-match projected Grand Final.
+    const finalProjected = projected.find(
+      (card) => card.dataset.projectedId === "proj-tc-r7-m0",
+    );
+    expect(finalProjected?.textContent).toContain("TOP CUT \u2014 FINAL");
+    expect(finalProjected?.textContent).toContain("TOP 4 FINAL \u2014 PROJECTED");
+    expect(finalProjected?.textContent).toContain("BLOCK A WINNER");
+    expect(finalProjected?.textContent).toContain("BLOCK B WINNER");
+    expect(arenaZone!.querySelector(".champion-plaque--arena .champion-plaque__crown")).toBeTruthy();
+  });
+});
+
+describe("bracket stage: Arena <-> Classic masthead toggle", () => {
+  let storageSpies: Array<ReturnType<typeof vi.spyOn>> = [];
+
+  beforeEach(() => {
+    storageSpies = [
+      vi.spyOn(Storage.prototype, "getItem"),
+      vi.spyOn(Storage.prototype, "setItem"),
+      vi.spyOn(Storage.prototype, "removeItem"),
+      vi.spyOn(Storage.prototype, "clear"),
+    ];
+  });
+
+  afterEach(() => {
+    for (const spy of storageSpies) spy.mockRestore();
+  });
+
+  it("switches Arena <-> Classic from the masthead with zero localStorage/sessionStorage calls", () => {
+    const view = render(
+      <BracketStage tournamentId="t-single-elim" previewSnapshot={singleElimFixture()} />,
+    );
+    const root = view.container.querySelector(".bracket-stage") as HTMLElement;
+    const masthead = view.container.querySelector(".masthead") as HTMLElement;
+    expect(masthead).toBeTruthy();
+    const toggle = within(masthead).getByRole("group", { name: "Bracket layout mode" });
+    const arenaButton = within(toggle).getByRole("button", { name: "Arena" });
+    const classicButton = within(toggle).getByRole("button", { name: "Classic" });
+
+    expect(root.dataset.layoutMode).toBe("arena");
+    expect(arenaButton.getAttribute("aria-pressed")).toBe("true");
+    expect(classicButton.getAttribute("aria-pressed")).toBe("false");
+    expect(arenaButton.classList.contains("is-active")).toBe(true);
+    expect(classicButton.classList.contains("is-active")).toBe(false);
+    expect(view.container.querySelector(".bracket-canvas--arena")).toBeTruthy();
+    expect(view.container.querySelector(".bracket-canvas--classic")).toBeNull();
+
+    fireEvent.click(classicButton);
+    expect(root.dataset.layoutMode).toBe("classic");
+    expect(arenaButton.getAttribute("aria-pressed")).toBe("false");
+    expect(classicButton.getAttribute("aria-pressed")).toBe("true");
+    expect(arenaButton.classList.contains("is-active")).toBe(false);
+    expect(classicButton.classList.contains("is-active")).toBe(true);
+    expect(view.container.querySelector(".bracket-canvas--classic")).toBeTruthy();
+    expect(view.container.querySelector(".bracket-canvas--arena")).toBeNull();
+    expect(view.container.querySelector(".stage-zone--arena")).toBeNull();
+    expect(view.container.querySelectorAll("article.match-card")).toHaveLength(7);
+
+    fireEvent.click(arenaButton);
+    expect(root.dataset.layoutMode).toBe("arena");
+    expect(arenaButton.getAttribute("aria-pressed")).toBe("true");
+    expect(classicButton.getAttribute("aria-pressed")).toBe("false");
+    expect(view.container.querySelector(".bracket-canvas--arena")).toBeTruthy();
+    expect(view.container.querySelector(".bracket-canvas--classic")).toBeNull();
+    expect(view.container.querySelectorAll("article.match-card")).toHaveLength(7);
+
+    for (const spy of storageSpies) expect(spy).not.toHaveBeenCalled();
+  });
+});
+
+describe("bracket stage: advancing winner connector highlight", () => {
+  it("highlights every outgoing connector of CONFIRMED matches with bracket-elbow--won", () => {
+    // singleElimFixture: all four quarterfinals and both semifinals are CONFIRMED.
+    const view = render(
+      <BracketStage tournamentId="t-single-elim" previewSnapshot={singleElimFixture()} />,
+    );
+    const elbows = Array.from(
+      view.container.querySelectorAll<SVGPathElement>(".bracket-connectors path.bracket-elbow"),
+    );
+    expect(elbows).toHaveLength(6);
+    for (const elbow of elbows) {
+      expect(elbow.getAttribute("class")).toBe("bracket-elbow bracket-elbow--won");
+      expect(elbow.getAttribute("d") ?? "").toMatch(ORTHOGONAL_PATH_PATTERN);
+    }
+    // The separate throne connector only highlights once the event is completed.
+    const thronePath = view.container.querySelector(".arena-throne-connector__path");
+    expect(thronePath?.getAttribute("class")).toBe("arena-throne-connector__path");
+  });
+
+  it("highlights ADMIN_OVERRIDE connectors and leaves non-advancing states inactive", () => {
+    const active = render(
+      <BracketStage
+        tournamentId="t-connector-highlight"
+        previewSnapshot={connectorHighlightFixture({
+          qfStatuses: ["CONFIRMED", "DISPUTED", "DISPUTED", "PENDING_CONFIRM"],
+          overrideQf2: true,
+        })}
+      />,
+    );
+    const elbows = () =>
+      Array.from(
+        active.container.querySelectorAll<SVGPathElement>(
+          ".bracket-connectors path.bracket-elbow",
+        ),
+      );
+    expect(elbows()).toHaveLength(6);
+    const won = elbows().filter((path) => path.classList.contains("bracket-elbow--won"));
+    // CONFIRMED qf-0 (left) and ADMIN_OVERRIDE qf-2 (right) advance.
+    expect(won).toHaveLength(2);
+    expect(won.map((path) => path.dataset.side).sort()).toEqual(["left", "right"]);
+    const inactive = elbows().filter((path) => !path.classList.contains("bracket-elbow--won"));
+    expect(inactive).toHaveLength(4);
+    for (const elbow of inactive) {
+      expect(elbow.getAttribute("class")).toBe("bracket-elbow");
+    }
+    // Both semifinals are still OPEN, so no center connector is highlighted.
+    expect(
+      elbows().filter(
+        (path) => path.dataset.side === "center" && path.classList.contains("bracket-elbow--won"),
+      ),
+    ).toHaveLength(0);
+    active.unmount();
+
+    const noOverride = render(
+      <BracketStage
+        tournamentId="t-connector-highlight"
+        previewSnapshot={connectorHighlightFixture({
+          qfStatuses: ["CONFIRMED", "DISPUTED", "DISPUTED", "PENDING_CONFIRM"],
+        })}
+      />,
+    );
+    const wonWithoutOverride = Array.from(
+      noOverride.container.querySelectorAll<SVGPathElement>(
+        ".bracket-connectors path.bracket-elbow--won",
+      ),
+    );
+    expect(wonWithoutOverride).toHaveLength(1);
+    expect(wonWithoutOverride[0]!.dataset.side).toBe("left");
   });
 });

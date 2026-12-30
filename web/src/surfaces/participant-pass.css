@@ -1,0 +1,508 @@
+/* ==================================================================
+   Participant Pass — in-pass tab bar, live standings and read-only
+   bracket glance. Dedicated to the mobile pass (/join, /t/:id/join).
+   Loaded from ParticipantPass.tsx; base pass styles live in style.css.
+   ================================================================== */
+
+.participant-pass {
+  /* Local aliases so the pass keeps the exact 2.5D Comic-Pop palette. */
+  --mint: #5ef2b0;
+  --display: var(--title);
+  --pass-cyan-wash: color-mix(in srgb, var(--cyan) 22%, var(--card));
+  --pass-mint-wash: color-mix(in srgb, var(--mint) 30%, var(--card));
+}
+
+/* ---- Panels: both stay mounted, the hidden one never paints ---------- */
+.participant-pass .pass-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.participant-pass .pass-panel[hidden] {
+  display: none !important;
+}
+
+/* ---- 2.5D Comic-Pop segmented tab bar -------------------------------- */
+.participant-pass .pass-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  flex: 0 0 auto;
+  padding: 6px;
+  background: var(--card);
+  border: 2px solid var(--ink);
+  border-radius: var(--radius);
+  box-shadow: 3px 3px 0 var(--ink);
+}
+
+.participant-pass .pass-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 48px;
+  padding: 8px 10px;
+  font-family: var(--display, var(--title));
+  font-size: clamp(17px, 5vw, 21px);
+  font-weight: 400;
+  line-height: 1;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  background: var(--paper);
+  color: var(--ink);
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+  box-shadow: 2px 2px 0 var(--ink);
+  cursor: pointer;
+  transition:
+    transform 0.12s ease,
+    box-shadow 0.12s ease,
+    background 0.12s ease;
+}
+
+.participant-pass .pass-tab:hover {
+  background: var(--card);
+  transform: translate(-1px, -1px);
+  box-shadow: 3px 3px 0 var(--ink);
+}
+
+.participant-pass .pass-tab:active {
+  transform: translate(2px, 2px);
+  box-shadow: 0 0 0 var(--ink);
+}
+
+.participant-pass .pass-tab.is-active,
+.participant-pass .pass-tab[aria-selected="true"] {
+  background: var(--gold);
+  transform: translate(-1px, -1px);
+  box-shadow: 3px 3px 0 var(--ink);
+}
+
+.participant-pass .pass-tab:focus-visible {
+  outline: 3px solid var(--cyan);
+  outline-offset: 2px;
+}
+
+.pass-tab__label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.pass-tab__rank {
+  flex: 0 0 auto;
+  padding: 2px 5px;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: 0.04em;
+  background: var(--ink);
+  color: var(--card);
+  border-radius: 999px;
+}
+
+/* ---- Shared card + heading for the in-pass views --------------------- */
+.participant-pass .pass-tab-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px;
+  background: var(--card);
+  color: var(--ink);
+  border: 2px solid var(--ink);
+  border-radius: var(--radius);
+  box-shadow: 3px 3px 0 var(--ink);
+}
+
+.participant-pass .pass-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.participant-pass .pass-section-head .surface-title {
+  font-family: var(--display, var(--title));
+  font-size: clamp(22px, 6.4vw, 28px);
+  line-height: 0.95;
+  letter-spacing: 0.05em;
+}
+
+.participant-pass .pass-section-head .pill {
+  flex: 0 0 auto;
+  min-height: 28px;
+  padding: 2px 7px;
+  font-size: 10px;
+}
+
+.participant-pass .pass-empty {
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--muted);
+  text-align: center;
+}
+
+/* ---- Live standings table (390px safe, zero horizontal overflow) ----- */
+.pass-standings {
+  width: 100%;
+  max-width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 12.5px;
+  line-height: 1.25;
+}
+
+.pass-standings thead th {
+  padding: 2px 4px 6px;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  text-align: left;
+  border-bottom: 2px solid var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pass-standings th:nth-child(1),
+.pass-standings td:nth-child(1) {
+  width: 26px;
+  text-align: center;
+  padding-left: 2px;
+  padding-right: 2px;
+}
+
+.pass-standings th:nth-child(3),
+.pass-standings td:nth-child(3) {
+  width: 42px;
+}
+
+.pass-standings th:nth-child(4),
+.pass-standings td:nth-child(4) {
+  width: 30px;
+  text-align: right;
+}
+
+.pass-standings th:nth-child(5),
+.pass-standings td:nth-child(5) {
+  width: 58px;
+  text-align: right;
+  padding-right: 2px;
+}
+
+.pass-standings tbody td {
+  padding: 7px 4px;
+  vertical-align: middle;
+  border-bottom: 1.5px solid color-mix(in srgb, var(--ink) 20%, transparent);
+  overflow: hidden;
+}
+
+.pass-standings__num {
+  font-family: var(--mono);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.pass-standings__player-inner {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.pass-standings__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.pass-you-pill {
+  flex: 0 0 auto;
+  padding: 1px 5px;
+  font-family: var(--mono);
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1.4;
+  letter-spacing: 0.04em;
+  background: var(--cyan);
+  color: var(--ink);
+  border: 1.5px solid var(--ink);
+  border-radius: 999px;
+  box-shadow: 1.5px 1.5px 0 var(--ink);
+}
+
+.pass-standings__row.is-me {
+  background: var(--pass-cyan-wash);
+}
+
+.pass-standings__row.is-me td {
+  border-bottom-color: var(--ink);
+}
+
+.pass-standings__row.is-me .pass-standings__name {
+  font-weight: 700;
+}
+
+.pass-standings__cut td {
+  padding: 4px 6px;
+  background: var(--gold);
+  color: var(--ink);
+  border-top: 2px dashed var(--ink);
+  border-bottom: 2px dashed var(--ink);
+  font-family: var(--display, var(--title));
+  font-size: 14px;
+  line-height: 1.1;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  text-align: center;
+  white-space: nowrap;
+}
+
+/* ---- Read-only bracket / round glance -------------------------------- */
+.participant-pass .pass-glance__round {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.participant-pass .pass-glance__round + .pass-glance__round {
+  padding-top: 8px;
+  border-top: 2px dashed color-mix(in srgb, var(--ink) 35%, transparent);
+}
+
+.pass-glance__round-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink);
+}
+
+.pass-glance__stage {
+  padding: 1px 5px;
+  font-family: var(--mono);
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1.4;
+  background: var(--pink);
+  color: var(--ink);
+  border: 1.5px solid var(--ink);
+  border-radius: 5px;
+}
+
+.pass-glance__stage--swiss {
+  background: var(--paper);
+}
+
+.pass-glance__round-status {
+  margin-left: auto;
+  padding: 1px 5px;
+  font-family: var(--mono);
+  font-size: 9px;
+  line-height: 1.4;
+  background: var(--card);
+  border: 1.5px solid var(--ink);
+  border-radius: 5px;
+}
+
+.pass-glance__matches {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* Compact 2-line card: line 1 = table + status, line 2 = the two players. */
+.pass-glance-match {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 6px 7px;
+  background: var(--paper);
+  color: var(--ink);
+  border: 2px solid var(--ink);
+  border-radius: 9px;
+  box-shadow: 2px 2px 0 var(--ink);
+}
+
+.pass-glance-match.is-mine {
+  background: var(--pass-cyan-wash);
+  box-shadow: 3px 3px 0 var(--ink);
+}
+
+.pass-glance-match__meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.pass-glance-match__table {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pass-glance-match__you {
+  flex: 0 0 auto;
+  padding: 0 4px;
+  background: var(--cyan);
+  color: var(--ink);
+  border: 1.5px solid var(--ink);
+  border-radius: 999px;
+  font-size: 8px;
+  line-height: 1.5;
+}
+
+.pass-glance-match__tag {
+  flex: 0 0 auto;
+  margin-left: auto;
+  padding: 0 5px;
+  font-family: var(--mono);
+  font-size: 9px;
+  line-height: 1.5;
+  background: var(--card);
+  color: var(--ink);
+  border: 1.5px solid var(--ink);
+  border-radius: 5px;
+}
+
+.pass-glance-match__tag--open,
+.pass-glance-match__tag--pending_confirm {
+  background: var(--gold);
+}
+
+.pass-glance-match__tag--confirmed {
+  background: var(--mint);
+}
+
+.pass-glance-match__tag--disputed {
+  background: var(--pink);
+}
+
+.pass-glance-match__tag--bye {
+  background: var(--gold);
+}
+
+.pass-glance-match__players {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.pass-glance-match__player {
+  display: block;
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 2px 5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-radius: 6px;
+}
+
+.pass-glance-match__player--right {
+  text-align: right;
+}
+
+.pass-glance-match__player.is-winner {
+  background: var(--gold);
+  box-shadow: 1.5px 1.5px 0 var(--ink);
+}
+
+.pass-glance-match__win {
+  font-family: var(--mono);
+  font-size: 10px;
+}
+
+.pass-glance-match__vs {
+  flex: 0 0 auto;
+  font-family: var(--mono);
+  font-size: 9px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+/* ---- Leave / Clear Pass + Privacy footer ----------------------------- */
+.participant-pass .pass-footer-row__actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.participant-pass .pass-footer-row__actions > .btn,
+.participant-pass .pass-footer-row__actions .leave-button {
+  width: 100%;
+  min-height: 48px;
+}
+
+.participant-pass .pass-footer-row__actions .leave-confirm {
+  grid-column: auto;
+  width: 100%;
+  min-width: 0;
+}
+
+.participant-pass .pass-footer-row__actions .leave-confirm .dual-confirm {
+  grid-template-columns: 1fr 1fr;
+}
+
+.participant-pass .pass-footer-privacy {
+  justify-content: center;
+  width: 100%;
+  min-height: 44px;
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.participant-pass .pass-final-standings {
+  min-height: 48px;
+}
+
+/* ---- Motion courtesy: no pop for players who ask for less ----------- */
+@media (prefers-reduced-motion: reduce) {
+  .participant-pass .pass-tab {
+    transition: none;
+  }
+  .participant-pass .pass-tab:hover,
+  .participant-pass .pass-tab:active,
+  .participant-pass .pass-tab.is-active,
+  .participant-pass .pass-tab[aria-selected="true"] {
+    transform: none;
+  }
+}

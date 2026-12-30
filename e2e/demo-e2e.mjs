@@ -5,7 +5,7 @@
  * Self-contained Node + Playwright runner that spawns the compiled release
  * binary as \`homebracket --demo --addr 127.0.0.1:<free_port>\` with
  * cwd = os.tmpdir(), NO HB_WEB_DIST and NO HB_ADMIN_PASSCODE. Demo Mode seeds
- * three events in a throwaway in-memory SQLite database and serves the
+ * four events in a throwaway in-memory SQLite database and serves the
  * compile-time embedded web shell standalone.
  *
  * The suite drives one organizer laptop context (1440x900), its same-origin
@@ -49,6 +49,7 @@ const EVENT_NAMES = {
   lobby: "Friday Night Swiss",
   live: "Store Championship",
   past: "Summer Showdown",
+  knockout: "Holiday Knockout",
 };
 const LOBBY_PLAYERS = ["Maya", "Sam", "Rin", "Diego", "Ada"];
 const WALK_IN_PLAYER = "Kofi";
@@ -349,6 +350,7 @@ async function eventIds(context) {
     lobby: byName.get(EVENT_NAMES.lobby).id,
     live: byName.get(EVENT_NAMES.live).id,
     past: byName.get(EVENT_NAMES.past).id,
+    knockout: byName.get(EVENT_NAMES.knockout).id,
     list,
   };
 }
@@ -405,6 +407,87 @@ async function shot(page, file, { settleMs = 450, animations = "disabled" } = {}
   await page.screenshot({ path: out, animations });
   S.captured.push(file);
   return out;
+}
+
+/* ------------------------------------------------------------------ */
+/* Player Phone Pass helpers: My Match | Standings, zero admin links  */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The player pass is strictly player-only: no link to the organizer desk
+ * ("/" or "/t/:id") and no admin/organizer destination at all. Only the
+ * brand/footer links (/join, /privacy) are allowed.
+ */
+async function assertPhonePassNoAdminLinks(scope, label) {
+  const anchors = await scope.locator("a[href]").evaluateAll((nodes) =>
+    nodes.map((node) => ({
+      href: node.getAttribute("href") ?? "",
+      name: (node.textContent ?? "").replace(/\s+/g, " ").trim(),
+    })),
+  );
+  assert.ok(anchors.length > 0, label + ": expected the pass brand/footer links to be present");
+  for (const { href, name } of anchors) {
+    assert.notEqual(href, "/", label + ": player pass must not link to the organizer desk '/'");
+    assert.ok(
+      !/^\/t\/[^/]+\/?$/.test(href),
+      label + ": player pass must not link to the bracket page /t/:id (found " + href + ")",
+    );
+    assert.ok(
+      !/\/admin(\/|$)/.test(href),
+      label + ": player pass must not link to an admin route (found " + href + ")",
+    );
+    assert.ok(
+      href === "/join" || href === "/privacy" || href.endsWith("/join"),
+      label + ": player pass links are limited to /join and /privacy (found " + href + ")",
+    );
+    assert.ok(
+      !/admin|organizer/i.test(name),
+      label + ": player pass must not show an Admin/Organizer link (found " + JSON.stringify(name) + ")",
+    );
+  }
+  return anchors;
+}
+
+async function clickPassTab(scope, tab, label) {
+  const button = scope.locator('[data-testid="pass-tab-' + tab + '"]');
+  await button.waitFor({ state: "visible", timeout: 10000 });
+  await button.click();
+  await waitFor(async () => (await button.getAttribute("aria-selected")) === "true", {
+    timeout: 10000,
+    label: label + ": pass tab " + tab + " to become selected",
+  });
+  const panel = scope.locator('[data-testid="pass-panel-' + tab + '"]');
+  await panel.waitFor({ state: "visible", timeout: 10000 });
+  return panel;
+}
+
+/**
+ * Click the Standings tab, confirm the live standings table renders with the
+ * player's own row + YOU badge + rank chip, then switch back to My Match.
+ */
+async function assertLivePassStandings(scope, tournamentId, playerName, label) {
+  const snapshot = (await publicSnapshot(S.organizer, tournamentId)).body.snapshot;
+  const expectedRows = snapshot.standings.length;
+  assert.ok(expectedRows > 0, label + ": API standings must be populated");
+  const panel = await clickPassTab(scope, "standings", label);
+  const table = panel.locator('[data-testid="pass-standings"]');
+  await table.waitFor({ state: "visible", timeout: 10000 });
+  await waitFor(
+    async () => (await table.locator("tbody tr.pass-standings__row").count()) === expectedRows,
+    { timeout: 10000, label: label + ": live standings to show " + expectedRows + " rows" },
+  );
+  const meRows = table.locator("tbody tr.pass-standings__row.is-me");
+  assert.equal(await meRows.count(), 1, label + ": exactly one YOU row in the live standings");
+  assert.equal(await meRows.first().getAttribute("data-me"), "true", label + ": YOU row data-me");
+  const meText = normalizeText(await meRows.first().textContent());
+  assert.ok(meText.includes(playerName), label + ": YOU row should be " + playerName + ", got " + meText);
+  assert.ok(meText.includes("YOU"), label + ": YOU row should carry the YOU badge, got " + meText);
+  await waitForText(meRows.locator(".pass-you-pill"), "YOU", { exact: true, label: label + ": YOU badge" });
+  const rankLocator = scope.locator('[data-testid="pass-tab-standings"] [data-testid="pass-tab-rank"]');
+  await waitForText(rankLocator, /^#\d+$/, { label: label + ": standings tab rank chip" });
+  const rank = await textOf(rankLocator);
+  await clickPassTab(scope, "match", label);
+  return { rows: expectedRows, rank };
 }
 
 /* ------------------------------------------------------------------ */
@@ -628,7 +711,7 @@ async function stage3Workspace() {
     "locked-only Enter Demo Organizer button must not show while the workspace is auto-unlocked",
   );
 
-  // All 3 seeded events in the left rail under their lifecycle groups.
+  // All 4 seeded events in the left rail under their lifecycle groups.
   S.ids = await eventIds(S.organizer);
   const liveSection = page.locator('section.rail-group[aria-labelledby="rail-live-title"]');
   const regSection = page.locator('section.rail-group[aria-labelledby="rail-registering-title"]');
@@ -637,11 +720,185 @@ async function stage3Workspace() {
   await waitForText(page.locator("#rail-registering-title"), "REGISTERING", { exact: true });
   await waitForText(page.locator("#rail-past-title"), "PAST", { exact: true });
   await waitForText(liveSection, EVENT_NAMES.live);
+  await waitForText(liveSection, EVENT_NAMES.knockout);
+  await waitForText(liveSection, "8p · R1/3");
   await waitForText(regSection, EVENT_NAMES.lobby);
   await waitForText(pastSection, EVENT_NAMES.past);
-  assert.equal(await liveSection.locator(".rail-event").count(), 1, "LIVE group should hold only Store Championship");
+  assert.equal(await liveSection.locator(".rail-event").count(), 2, "LIVE group should hold Holiday Knockout + Store Championship");
+  assert.deepEqual(
+    (await liveSection.locator(".rail-event__name").allTextContents()).map(normalizeText).sort(),
+    [EVENT_NAMES.knockout, EVENT_NAMES.live].sort(),
+    "LIVE group should list Holiday Knockout and Store Championship",
+  );
   assert.equal(await regSection.locator(".rail-event").count(), 1, "REGISTERING group should hold only Friday Night Swiss");
   assert.equal(await pastSection.locator(".rail-event").count(), 1, "PAST group should hold only Summer Showdown");
+
+  // Holiday Knockout: the 4th seeded event — 8-player LIVE Single Elimination
+  // rendered as the pre-drawn symmetrical NCAA / DBZ Tenkaichi Arena bracket.
+  await selectRailEvent(page, S.ids.knockout, EVENT_NAMES.knockout);
+  const koSnapshot = (await publicSnapshot(S.organizer, S.ids.knockout)).body.snapshot;
+  assert.equal(koSnapshot.tournament.name, EVENT_NAMES.knockout, "Holiday Knockout snapshot name");
+  assert.equal(koSnapshot.tournament.format, "SINGLE_ELIMINATION", "Holiday Knockout format");
+  assert.equal(koSnapshot.tournament.state, "IN_PROGRESS", "Holiday Knockout is LIVE");
+  assert.equal(koSnapshot.tournament.current_round, 1, "Holiday Knockout is on Round 1");
+  assert.equal(koSnapshot.participants.length, 8, "Holiday Knockout has 8 seeded players");
+  const koActive = activeRoundOf(koSnapshot);
+  assert.equal(koActive.number, 1, "Holiday Knockout active round");
+  assert.equal(koActive.stage, "ELIMINATION", "Holiday Knockout elimination stage");
+  assert.equal(koActive.matches.length, 4, "Holiday Knockout has 4 Quarterfinals");
+  assert.deepEqual(
+    koActive.matches.map((m) => m.status).sort(),
+    ["CONFIRMED", "CONFIRMED", "OPEN", "PENDING_CONFIRM"],
+    "Holiday Knockout Quarterfinal states",
+  );
+  // The engine pre-builds the WHOLE 8-player tree: 3 rounds = 4 QF + 2 SF + 1 Final.
+  const koRounds = [...koSnapshot.rounds].sort((a, b) => a.number - b.number);
+  assert.deepEqual(
+    koRounds.map((round) => round.matches.length),
+    [4, 2, 1],
+    "Holiday Knockout pre-built tree must be 4 QF + 2 SF + 1 Final",
+  );
+  assert.deepEqual(
+    koRounds.map((round) => round.status),
+    ["ACTIVE", "SCHEDULED", "SCHEDULED"],
+    "Holiday Knockout round statuses (QF live, SF + Final scheduled)",
+  );
+  assert.ok(
+    koRounds[1].matches.every((m) => m.status === "SCHEDULED" && m.seats.length === 1),
+    "both Semifinals are pre-drawn SCHEDULED with the two confirmed QF winners seated",
+  );
+  assert.equal(koRounds[2].matches.length, 1, "one Grand Final");
+  assert.equal(koRounds[2].matches[0].status, "SCHEDULED", "Grand Final is pre-drawn SCHEDULED");
+  assert.equal(koRounds[2].matches[0].seats.length, 0, "Grand Final seats are still TBD");
+
+  const arena = page.locator(".bracket-canvas--arena");
+  await arena.waitFor({ state: "visible", timeout: 15000 });
+  assert.equal(
+    await page.locator(".bracket-stage").getAttribute("data-layout-mode"),
+    "arena",
+    "Single Elimination must render in Arena layout mode",
+  );
+
+  // BLOCK A | ★ GRAND FINAL ★ | BLOCK B symmetrical banners.
+  const badges = await arena.locator(".arena-block-badge").evaluateAll((nodes) =>
+    nodes.map((node) => ({
+      side: [...node.classList].find((name) => name.startsWith("arena-block-badge--")) ?? "",
+      text: (node.textContent ?? "").replace(/\s+/g, " ").trim(),
+    })),
+  );
+  assert.deepEqual(
+    badges.map((badge) => badge.side).sort(),
+    ["arena-block-badge--center", "arena-block-badge--left", "arena-block-badge--right"],
+    "Arena should show exactly BLOCK A / GRAND FINAL / BLOCK B",
+  );
+  const badgeText = new Map(badges.map((badge) => [badge.side, badge.text]));
+  assert.equal(badgeText.get("arena-block-badge--left"), "BLOCK A", "left wing banner");
+  assert.ok(badgeText.get("arena-block-badge--center")?.includes("GRAND FINAL"), "center banner should read GRAND FINAL");
+  assert.equal(badgeText.get("arena-block-badge--right"), "BLOCK B", "right wing banner");
+
+  // 5 mirrored columns: QF (left/right), SF (left/right), Grand Final (center).
+  const arenaHeaders = await arena.locator(".round-header").evaluateAll((nodes) =>
+    nodes.map((node) => ({
+      side: node.getAttribute("data-side"),
+      title: (node.querySelector(".round-header__title")?.textContent ?? "").trim(),
+      meta: (node.querySelector(".round-header__meta")?.textContent ?? "").replace(/\s+/g, " ").trim(),
+    })),
+  );
+  const headerTitleCounts = {};
+  for (const header of arenaHeaders) {
+    headerTitleCounts[header.title] = (headerTitleCounts[header.title] ?? 0) + 1;
+  }
+  assert.deepEqual(
+    headerTitleCounts,
+    { QUARTERFINALS: 2, SEMIFINALS: 2, "GRAND FINAL": 1 },
+    "Arena headers should be QUARTERFINALS x2, SEMIFINALS x2, GRAND FINAL x1",
+  );
+  assert.deepEqual(
+    arenaHeaders.map((header) => header.side).sort(),
+    ["center", "left", "left", "right", "right"],
+    "Arena columns should mirror Block A / Grand Final / Block B",
+  );
+  assert.equal(
+    arenaHeaders.filter((header) => header.meta.includes("2 MATCHES")).length,
+    2,
+    "both Quarterfinal columns should say 2 MATCHES",
+  );
+  assert.equal(
+    arenaHeaders.filter((header) => header.meta.includes("1 MATCH")).length,
+    3,
+    "both Semifinal columns + the Grand Final column should say 1 MATCH",
+  );
+  assert.equal(
+    arenaHeaders.filter((header) => /PROJ|UPCOMING/.test(header.meta)).length,
+    0,
+    "the seeded full tree is already in the snapshot, so no projected/upcoming placeholders are needed",
+  );
+
+  // All 7 elimination match cards pre-drawn upfront: 4 real QF + 2 SF + 1 Final.
+  const arenaCards = arena.locator(".match-card");
+  await waitFor(async () => (await arenaCards.count()) === 7, {
+    timeout: 15000,
+    label: "all 7 Holiday Knockout elimination match cards to render upfront",
+  });
+  assert.equal(
+    await arena.locator(".arena-card-anchor").count(),
+    7,
+    "all 7 cards should be anchored in the Arena card layer",
+  );
+  assert.equal(
+    await arena.locator(".match-card-projected, .match-card-projected[data-projected='true']").count(),
+    0,
+    "the pre-built 7-match tree needs no projected placeholder cards",
+  );
+  for (const [status, expected] of [
+    ["CONFIRMED", 2],
+    ["PENDING_CONFIRM", 1],
+    ["OPEN", 1],
+    ["SCHEDULED", 3],
+  ]) {
+    assert.equal(
+      await arena.locator('.match-card[data-status="' + status + '"]').count(),
+      expected,
+      "Holiday Knockout should have " + expected + " " + status + " card(s)",
+    );
+  }
+  // The 2 Semifinals carry the two confirmed QF winners (one seat each); the
+  // Grand Final is the only still-unpaired TBD card.
+  assert.equal(
+    await arena.locator(".match-card--tbd").count(),
+    1,
+    "only the unpaired Grand Final should render the TBD waiting state",
+  );
+  assert.equal(
+    await arena.locator('.match-card[data-status="SCHEDULED"] .match-card__seat').count(),
+    2,
+    "the pre-drawn Semifinal cards should seat the two QF winners",
+  );
+
+  // Orthogonal M-H-V-H SVG connectors: 4 into the Semifinals + 2 into the Grand Final.
+  const elbows = await arena.locator(".bracket-connectors .bracket-elbow").evaluateAll((nodes) =>
+    nodes.map((node) => ({ side: node.getAttribute("data-side") ?? "", d: node.getAttribute("d") ?? "" })),
+  );
+  assert.equal(elbows.length, 6, "Arena should draw 6 elbow connectors (4 SF + 2 Final)");
+  assert.deepEqual(
+    elbows.map((elbow) => elbow.side).sort(),
+    ["center", "center", "left", "left", "right", "right"],
+    "elbows should feed from both blocks into the Semifinals and Grand Final",
+  );
+  for (const elbow of elbows) {
+    assert.match(
+      elbow.d,
+      /^M -?\d+(?:\.\d+)? -?\d+(?:\.\d+)? H -?\d+(?:\.\d+)? V -?\d+(?:\.\d+)? H -?\d+(?:\.\d+)?$/,
+      "Arena connector should be an orthogonal M/H/V/H path, got " + elbow.d,
+    );
+  }
+
+  let detail =
+    "auto-unlocked organizer; 4 seeded events in LIVE(2)/REGISTERING(1)/PAST(1); Holiday Knockout Arena pre-draws 4 QF + 2 SF + 1 Final (7 cards, Block A | Grand Final | Block B, 6 orthogonal elbows); Store Championship renders all 5 match states; dispute inspector opened";
+  if (CAPTURE) {
+    await shot(page, "holiday-knockout-arena.png", { settleMs: 650 });
+    detail += "; captured " + assertPng("holiday-knockout-arena.png", 1440, 900);
+  }
 
   // Open Store Championship (LIVE, Round 2) from the rail.
   await selectRailEvent(page, S.ids.live, EVENT_NAMES.live);
@@ -682,7 +939,6 @@ async function stage3Workspace() {
   assert.equal(await inspector.locator(".inspector__seat").count(), 2, "Match Inspector seats");
   await waitForText(inspector.locator(".inspector__head"), "Match Inspector");
 
-  let detail = "auto-unlocked organizer; 3 seeded events in LIVE/REGISTERING/PAST groups; all 5 match states rendered; dispute inspector opened";
   if (CAPTURE) {
     await shot(page, "live-bracket-inspector.png", { settleMs: 550 });
     detail += "; captured " + assertPng("live-bracket-inspector.png", 1440, 900);
@@ -815,10 +1071,34 @@ async function stage5Lobby() {
   );
   S.maya = maya;
 
+  // Upgraded player-only Phone Pass: My Match | Standings tabs, zero admin links.
+  const frameTabs = frame.locator('[role="tablist"][aria-label="Player pass views"]');
+  await frameTabs.waitFor({ state: "visible", timeout: 10000 });
+  assert.equal(
+    await frame.locator('[data-testid="pass-tab-match"]').getAttribute("aria-selected"),
+    "true",
+    "phone pass defaults to My Match",
+  );
+  assert.equal(
+    await frame.locator('[data-testid="pass-tab-standings"]').getAttribute("aria-selected"),
+    "false",
+    "Standings tab starts unselected",
+  );
+  await assertPhonePassNoAdminLinks(frame, "Live Phone Preview iframe (lobby)");
+  await clickPassTab(frame, "standings", "lobby phone pass");
+  await waitForText(frame.locator(".pass-standings-card .surface-title"), "Standings", { exact: true });
+  await clickPassTab(frame, "match", "lobby phone pass");
+  await waitForText(frame.locator(".pass-card .stamp"), "CHECKED IN", { exact: true });
+  assert.equal(
+    await frame.locator('[data-testid="pass-tab-match"]').getAttribute("aria-selected"),
+    "true",
+    "My Match tab re-selected after Standings",
+  );
+
   const returnDetail =
     "5 seeded players; + Simulate Walk-In added Kofi (6 total); Live Phone Preview iframe 390x844 src /t/" +
     S.ids.lobby +
-    "/join shows Maya CHECKED IN";
+    "/join shows Maya CHECKED IN; two-tab My Match | Standings pass toggles cleanly with zero '/' or '/t/:id' admin links";
   return CAPTURE ? returnDetail + "; captured " + S.shots[S.shots.length - 1] : returnDetail;
 }
 
@@ -902,7 +1182,24 @@ async function stage6ShuffleAndPhone() {
   assert.equal(mayaMatch.status, "OPEN", "Maya's Round 1 match must be OPEN");
   assert.equal(mayaMatch.table_number, phoneTable, "phone #table should match Maya's API match table");
 
-  let detail = "Round 1 started; phone iframe showed ROUND 1 IS LIVE! over SSE, YOUR TABLE #" + phoneTable + " vs " + opponent + " with I WON";
+  // My Match | Standings tabs: live standings table + YOU badge, then back to My Match.
+  await assertPhonePassNoAdminLinks(frame, "Live Phone Preview iframe (Round 1 live)");
+  const phoneStandings = await assertLivePassStandings(frame, S.ids.lobby, "Maya", "Live Phone Preview iframe");
+  await frame.locator(".match-notice").waitFor({ state: "visible", timeout: 10000 });
+  await waitForText(frame.locator(".match-notice__title"), "ROUND 1 IS LIVE!", { exact: true });
+  await waitForText(frame.locator(".pass-hero-label"), "YOUR TABLE", { exact: true });
+  assert.equal(await iWonFrame.isEnabled(), true, "I WON stays tappable after returning to My Match");
+
+  let detail =
+    "Round 1 started; phone iframe showed ROUND 1 IS LIVE! over SSE, YOUR TABLE #" +
+    phoneTable +
+    " vs " +
+    opponent +
+    " with I WON; My Match | Standings tabs worked (live standings " +
+    phoneStandings.rows +
+    " rows, YOU badge, rank " +
+    phoneStandings.rank +
+    "), zero '/' or '/t/:id' links";
 
   if (CAPTURE) {
     // Clean 390x844 page: same SSE notification with the full-height pass below it.
@@ -915,9 +1212,25 @@ async function stage6ShuffleAndPhone() {
       true,
       "clean phone page I WON enabled",
     );
+    // The clean phone page carries the same two-tab pass with zero admin links;
+    // check Standings + YOU badge, then return to My Match for the capture.
+    await assertPhonePassNoAdminLinks(S.phone, "clean 390x844 phone page");
+    const cleanPhoneStandings = await assertLivePassStandings(S.phone, S.ids.lobby, "Maya", "clean 390x844 phone page");
+    await S.phone.locator(".match-notice").waitFor({ state: "visible", timeout: 10000 });
+    await waitForText(S.phone.locator(".match-notice__title"), "ROUND 1 IS LIVE!", { exact: true });
+    await waitForText(S.phone.locator(".pass-hero-label"), "YOUR TABLE", { exact: true });
+    assert.equal(
+      await S.phone.locator('[data-testid="pass-tab-match"]').getAttribute("aria-selected"),
+      "true",
+      "clean phone page back on My Match for the notification capture",
+    );
     await shot(S.phone, "mobile-pass-notification.png", { settleMs: 550 });
     assertPng("mobile-pass-notification.png", 390, 844);
-    detail += "; captured " + S.shots[S.shots.length - 1];
+    detail +=
+      "; clean phone page tabs verified (standings rank " +
+      cleanPhoneStandings.rank +
+      "); captured " +
+      S.shots[S.shots.length - 1];
   }
 
   // Tap I WON inside the phone iframe: the laptop bracket card flips live.
@@ -1099,7 +1412,21 @@ async function stage8Reset() {
   const page = S.page;
   const oldIds = { ...S.ids };
 
+  // The reset API must reissue all four seeded ids, including knockout_id.
+  const resetResponsePromise = page.waitForResponse(
+    (response) => response.url().endsWith("/api/demo/reset") && response.request().method() === "POST",
+    { timeout: 15000 },
+  );
   await page.locator('[data-testid="demo-reset-btn"]').click();
+  const resetResponse = await resetResponsePromise;
+  assert.equal(resetResponse.status(), 200, "POST /api/demo/reset should return 200");
+  const resetBody = await resetResponse.json();
+  assert.equal(resetBody.ok, true, "Reset Demo response ok");
+  assert.ok(
+    typeof resetBody.knockout_id === "string" && resetBody.knockout_id.length > 0,
+    "Reset Demo response must carry the 4th seeded knockout_id",
+  );
+  assert.notEqual(resetBody.knockout_id, oldIds.knockout, "Reset Demo must mint a fresh knockout_id");
   await waitForText(page.locator(".app-toast"), "Demo data reset — the seeded events are back.", {
     timeout: 15000,
   });
@@ -1109,23 +1436,35 @@ async function stage8Reset() {
     async () => {
       const list = await adminTournamentList(S.organizer);
       const byName = new Map(list.map((t) => [t.name, t]));
-      if (
-        !byName.has(EVENT_NAMES.lobby) ||
-        !byName.has(EVENT_NAMES.live) ||
-        !byName.has(EVENT_NAMES.past)
-      ) {
-        return false;
+      for (const name of Object.values(EVENT_NAMES)) {
+        if (!byName.has(name)) return false;
       }
       fresh = {
         lobby: byName.get(EVENT_NAMES.lobby).id,
         live: byName.get(EVENT_NAMES.live).id,
         past: byName.get(EVENT_NAMES.past).id,
+        knockout: byName.get(EVENT_NAMES.knockout).id,
       };
-      return fresh.lobby !== oldIds.lobby && fresh.live !== oldIds.live && fresh.past !== oldIds.past;
+      return (
+        fresh.lobby !== oldIds.lobby &&
+        fresh.live !== oldIds.live &&
+        fresh.past !== oldIds.past &&
+        fresh.knockout !== oldIds.knockout
+      );
     },
-    { timeout: 15000, label: "Reset Data to recreate the 3 seeded events with new ids" },
+    { timeout: 15000, label: "Reset Data to recreate the 4 seeded events with new ids" },
   );
   S.ids = fresh;
+  const freshList = await adminTournamentList(S.organizer);
+  assert.deepEqual(
+    freshList.map((t) => t.name).sort(),
+    Object.values(EVENT_NAMES).sort(),
+    "Reset Data must restore exactly the 4 seeded events (including Holiday Knockout)",
+  );
+  assert.equal(fresh.lobby, resetBody.lobby_id, "fresh Friday Night Swiss id should match reset lobby_id");
+  assert.equal(fresh.live, resetBody.live_id, "fresh Store Championship id should match reset live_id");
+  assert.equal(fresh.past, resetBody.past_id, "fresh Summer Showdown id should match reset past_id");
+  assert.equal(fresh.knockout, resetBody.knockout_id, "fresh Holiday Knockout id should match reset knockout_id");
 
   // Before reset we were on Store Championship (IN_PROGRESS) -> the handler re-selects the fresh live event.
   await waitForText(page.locator(".app-topbar__title"), EVENT_NAMES.live, { exact: true });
@@ -1134,11 +1473,13 @@ async function stage8Reset() {
   const regSection = page.locator('section.rail-group[aria-labelledby="rail-registering-title"]');
   const pastSection = page.locator('section.rail-group[aria-labelledby="rail-past-title"]');
   await waitForText(liveSection, EVENT_NAMES.live);
+  await waitForText(liveSection, EVENT_NAMES.knockout);
   await waitForText(liveSection, "9p · R2/4");
+  await waitForText(liveSection, "8p · R1/3");
   await waitForText(regSection, EVENT_NAMES.lobby);
   await waitForText(regSection, "5p · Open");
   await waitForText(pastSection, EVENT_NAMES.past);
-  assert.equal(await liveSection.locator(".rail-event").count(), 1);
+  assert.equal(await liveSection.locator(".rail-event").count(), 2, "fresh LIVE group should hold Holiday Knockout + Store Championship");
   assert.equal(await regSection.locator(".rail-event").count(), 1);
   assert.equal(await pastSection.locator(".rail-event").count(), 1);
 
@@ -1169,6 +1510,22 @@ async function stage8Reset() {
   const pastFresh = (await publicSnapshot(S.organizer, S.ids.past)).body.snapshot;
   assert.equal(pastFresh.tournament.state, "COMPLETED", "fresh past event state");
 
+  // Fresh Holiday Knockout: 8-player IN_PROGRESS Single Elimination, Round 1 seeded.
+  const knockoutFresh = (await publicSnapshot(S.organizer, S.ids.knockout)).body.snapshot;
+  assert.equal(knockoutFresh.tournament.name, EVENT_NAMES.knockout, "fresh knockout name");
+  assert.equal(knockoutFresh.tournament.format, "SINGLE_ELIMINATION", "fresh knockout format");
+  assert.equal(knockoutFresh.tournament.state, "IN_PROGRESS", "fresh knockout state");
+  assert.equal(knockoutFresh.tournament.current_round, 1, "fresh knockout current round");
+  assert.equal(knockoutFresh.participants.length, 8, "fresh knockout field size");
+  const knockoutFreshRound = activeRoundOf(knockoutFresh);
+  assert.equal(knockoutFreshRound.number, 1, "fresh knockout active round");
+  assert.equal(knockoutFreshRound.matches.length, 4, "fresh knockout Quarterfinals");
+  assert.deepEqual(
+    knockoutFreshRound.matches.map((m) => m.status).sort(),
+    ["CONFIRMED", "CONFIRMED", "OPEN", "PENDING_CONFIRM"],
+    "fresh knockout Quarterfinal states",
+  );
+
   // Old ids are gone: no demo state leaks across the reset.
   const oldLobby = await ctxGetJson(
     S.organizer,
@@ -1177,6 +1534,14 @@ async function stage8Reset() {
   assert.ok(
     oldLobby.status === 404 || oldLobby.status === 410,
     "old lobby id should be purged after reset, got " + oldLobby.status,
+  );
+  const oldKnockout = await ctxGetJson(
+    S.organizer,
+    "/api/t/" + encodeURIComponent(oldIds.knockout) + "/snapshot",
+  );
+  assert.ok(
+    oldKnockout.status === 404 || oldKnockout.status === 410,
+    "old knockout id should be purged after reset, got " + oldKnockout.status,
   );
 
   // Visit the fresh lobby to prove it is back in REGISTERING with 5 players (no Kofi).
@@ -1196,7 +1561,9 @@ async function stage8Reset() {
     S.ids.live +
     "/" +
     S.ids.past +
-    "): Friday Night Swiss REGISTERING with 5 players, Store Championship Round 2 with 1 dispute + all 5 states, Summer Showdown COMPLETED/PAST; old ids purged"
+    "/" +
+    S.ids.knockout +
+    "): reset API returned fresh lobby_id/live_id/past_id/knockout_id matching all 4 seeded events — Friday Night Swiss REGISTERING with 5 players, Store Championship Round 2 with 1 dispute + all 5 states, Summer Showdown COMPLETED/PAST, Holiday Knockout 8-player Single Elimination Round 1; old ids purged"
   );
 }
 
@@ -1299,17 +1666,32 @@ async function stageWalkthrough() {
     async () => {
       const list = await adminTournamentList(S.organizer);
       const byName = new Map(list.map((t) => [t.name, t]));
-      if (!byName.has(EVENT_NAMES.lobby)) return false;
+      if (
+        !byName.has(EVENT_NAMES.lobby) ||
+        !byName.has(EVENT_NAMES.live) ||
+        !byName.has(EVENT_NAMES.past) ||
+        !byName.has(EVENT_NAMES.knockout)
+      ) {
+        return false;
+      }
       const next = {
         lobby: byName.get(EVENT_NAMES.lobby).id,
         live: byName.get(EVENT_NAMES.live).id,
         past: byName.get(EVENT_NAMES.past).id,
+        knockout: byName.get(EVENT_NAMES.knockout).id,
       };
-      if (next.lobby === beforeIds.lobby) return false;
+      if (
+        next.lobby === beforeIds.lobby ||
+        next.live === beforeIds.live ||
+        next.past === beforeIds.past ||
+        next.knockout === beforeIds.knockout
+      ) {
+        return false;
+      }
       S.ids = next;
       return true;
     },
-    { timeout: 15000, label: "capture-run reset to produce fresh seeded events" },
+    { timeout: 15000, label: "capture-run reset to produce 4 fresh seeded events" },
   );
   await waitForText(page.locator(".app-topbar__title"), EVENT_NAMES.lobby, { exact: true });
   await page.locator(".lobby-stage").waitFor({ state: "visible", timeout: 15000 });
@@ -1662,12 +2044,12 @@ async function main() {
   const stages = [
     [1, "Standalone embedded demo binary boot (ephemeral in-memory SQLite)", stage1Boot],
     [2, "HB_ADMIN_PASSCODE is never logged in Demo Mode", stage2PasscodeLogHygiene],
-    [3, "Auto-unlocked demo workspace, 3 seeded events, 5 match states, dispute inspector", stage3Workspace],
+    [3, "Auto-unlocked demo workspace, 4 seeded events, Holiday Knockout Arena, 5 match states, dispute inspector", stage3Workspace],
     [4, "Dark Tavern TV display (/t/:id/display) capture", stage4DarkTavernDisplay],
-    [5, "Lobby check-in (5 players), + Simulate Walk-In (Kofi), Live Phone Preview", stage5Lobby],
-    [6, "Shuffle & Start Round 1, phone ROUND 1 IS LIVE! over SSE, I WON -> PENDING", stage6ShuffleAndPhone],
+    [5, "Lobby check-in (5 players), + Simulate Walk-In (Kofi), Live Phone Preview, two-tab player pass", stage5Lobby],
+    [6, "Shuffle & Start Round 1, phone ROUND 1 IS LIVE! over SSE, My Match | Standings, I WON -> PENDING", stage6ShuffleAndPhone],
     [7, "Simulate Player Reports + dispute override to FINAL", stage7SimulateAndOverride],
-    [8, "Reset Data restores the fresh seeded state", stage8Reset],
+    [8, "Reset Data restores the fresh 4-event seeded state (incl. knockout_id)", stage8Reset],
     [9, "Lock + 1-click Enter Demo Organizer", stage9LockUnlock],
     ["C", "Capture walkthrough frames and assemble docs/images/demo-walkthrough.webp", stageWalkthrough],
   ];

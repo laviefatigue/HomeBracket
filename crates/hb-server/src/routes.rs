@@ -2449,7 +2449,7 @@ async fn demo_reset(
         .admin_passcode
         .as_deref()
         .unwrap_or(crate::demo::DEMO_PASSCODE);
-    // Seed the 3 fixtures AND mint the fresh admin session on a replacement
+    // Seed the 4 fixtures AND mint the fresh admin session on a replacement
     // in-memory connection, then swap it in only if everything succeeded.
     let (seed, token) = crate::demo::reset_demo_store_atomic(&state.store, passcode)
         .map_err(ApiError::from)?;
@@ -2459,15 +2459,25 @@ async fn demo_reset(
         revision: live.revision,
         pinned_at: Some(store(&state).now_ms()),
     });
-    for tid in [&seed.lobby_id, &seed.live_id, &seed.past_id] {
+    for tid in [
+        &seed.lobby_id,
+        &seed.live_id,
+        &seed.past_id,
+        &seed.knockout_id,
+    ] {
         let t = store(&state).get_tournament(tid)?;
         state.sse.publish(HubMessage::Revision {
             tournament_id: tid.clone(),
             revision: t.revision,
         });
     }
-    let body =
-        json!({"ok":true,"lobby_id":seed.lobby_id,"live_id":seed.live_id,"past_id":seed.past_id});
+    let body = json!({
+        "ok": true,
+        "lobby_id": seed.lobby_id,
+        "live_id": seed.live_id,
+        "past_id": seed.past_id,
+        "knockout_id": seed.knockout_id,
+    });
     Ok(set_cookie(
         ok_json(&body),
         &session_cookie_value(

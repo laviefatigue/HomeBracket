@@ -1314,6 +1314,561 @@ label,
   color: var(--ink);
 }
 
+/* ==================================================================
+   NCAA March Madness x DBZ Tenkaichi Arena Bracket & Projected Stage
+   ================================================================== */
+
+:root,
+[data-backplate="01-studio-paper"] {
+  --elbow-won-stroke: #16a34a;
+}
+
+[data-backplate="02-spiderverse-tavern"] {
+  --elbow-won-stroke: #ffd426;
+}
+
+[data-backplate="03-comic-splash"] {
+  --elbow-won-stroke: #16a34a;
+}
+
+/* Standalone Dark Tavern board keeps dark twilight reading bed so warm-white
+   and championship-gold connectors keep >11:1 WCAG AAA contrast. */
+[data-backplate="02-spiderverse-tavern"] .stage-scroll {
+  background: color-mix(in srgb, var(--twilight) 94%, #0d0718);
+}
+
+.app-workspace [data-backplate="02-spiderverse-tavern"] .stage-scroll,
+.bracket-stage[data-cast="true"][data-backplate="02-spiderverse-tavern"] .stage-scroll {
+  background: transparent;
+}
+
+/* Compact Arena / Classic segmented toggle in Stage Masthead */
+.layout-mode-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  background: var(--card);
+  border: 2.5px solid var(--ink);
+  border-radius: 10px;
+  box-shadow: var(--chip);
+}
+
+.layout-mode-toggle__btn {
+  min-height: 34px;
+  min-width: 64px;
+  padding: 3px 12px;
+  font-family: var(--title);
+  font-size: 16px;
+  letter-spacing: 0.05em;
+  line-height: 1;
+  text-transform: uppercase;
+  background: transparent;
+  color: var(--ink);
+  border: 2px solid transparent;
+  border-radius: 7px;
+  box-shadow: none;
+  cursor: pointer;
+  transition: background-color 0.12s ease, transform 0.08s ease;
+}
+
+.layout-mode-toggle__btn:hover:not(.is-active) {
+  background: var(--paper);
+}
+
+.layout-mode-toggle__btn.is-active,
+.layout-mode-toggle__btn[aria-pressed="true"] {
+  background: var(--cyan);
+  color: var(--ink);
+  border-color: var(--ink);
+  box-shadow: 2px 2px 0 var(--ink);
+}
+
+/* Two-zone full tournament stage (Swiss Qualifier Rounds + Top-Cut Arena) */
+.stage-zones {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 22px;
+  width: 100%;
+}
+
+.stage-zone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+}
+
+.stage-zone-banner {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  min-height: 36px;
+  padding: 5px 14px;
+  background: var(--gold);
+  color: var(--ink);
+  border: 3px solid var(--ink);
+  border-radius: var(--radius);
+  box-shadow: var(--hard);
+  max-width: 100%;
+}
+
+.stage-zone-banner--gold {
+  background: var(--gold);
+  color: var(--ink);
+}
+
+.stage-zone-banner--cyan {
+  background: var(--cyan);
+  color: var(--ink);
+}
+
+.stage-zone-banner__title {
+  font-family: var(--title);
+  font-size: 19px;
+  letter-spacing: 0.06em;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+.stage-zone-banner__meta {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  padding: 2px 8px;
+  background: var(--card);
+  color: var(--ink);
+  border: 2px solid var(--ink);
+  border-radius: 6px;
+}
+
+/* Symmetrical Block A / Grand Final / Block B comic badges */
+.arena-block-badge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  min-height: 30px;
+  max-height: 30px;
+  padding: 0 12px;
+  font-family: var(--title);
+  font-size: 18px;
+  letter-spacing: 0.08em;
+  line-height: 1;
+  text-transform: uppercase;
+  color: var(--ink);
+  border: 3px solid var(--ink);
+  border-radius: 9px;
+  box-shadow: var(--chip);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  z-index: 3;
+}
+
+.arena-block-badge--left {
+  background: linear-gradient(
+    105deg,
+    var(--cyan) 0%,
+    var(--cyan) 78%,
+    var(--gold) 78%,
+    var(--gold) 100%
+  );
+  color: var(--ink);
+}
+
+.arena-block-badge--center {
+  background: var(--gold);
+  color: var(--ink);
+  font-size: 19px;
+  box-shadow: 4px 4px 0 var(--ink);
+}
+
+.arena-block-badge--right {
+  background: var(--pink);
+  color: var(--ink);
+  border-right: 12px solid var(--purple);
+}
+
+/* Arena absolute round headers never fight sticky scrolling inside scaled canvas */
+.bracket-canvas--arena .round-header,
+.bracket-canvas--swiss .round-header,
+.bracket-canvas--classic .round-header {
+  position: absolute;
+}
+
+.round-header--upcoming {
+  background: var(--paper);
+  color: var(--ink);
+  border-style: dashed;
+}
+
+.round-header--projected {
+  border-style: dashed;
+}
+
+/* Advancing Winner Connector Glow */
+.bracket-connectors path.bracket-elbow--won {
+  stroke: var(--elbow-won-stroke);
+  stroke-width: 4.5;
+  filter: drop-shadow(1.5px 1.5px 0 var(--ink));
+}
+
+[data-backplate="02-spiderverse-tavern"] .bracket-connectors path.bracket-elbow--won {
+  stroke: var(--gold);
+  stroke-width: 4.5;
+  filter: drop-shadow(0 0 5px rgba(255, 212, 38, 0.6)) drop-shadow(1.5px 1.5px 0 var(--ink));
+}
+
+[data-backplate="03-comic-splash"] .bracket-connectors path.bracket-elbow--won {
+  stroke: #16a34a;
+  stroke-width: 5;
+  filter: drop-shadow(2px 2px 0 var(--ink)) drop-shadow(-1px -1px 0 var(--card));
+}
+
+/* Elevated Arena Champion Crown / Throne above Center Grand Final */
+.arena-throne-connector {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.arena-throne-connector__path {
+  fill: none;
+  stroke: var(--connector-stroke);
+  stroke-width: 3;
+  stroke-dasharray: 5 4;
+  vector-effect: non-scaling-stroke;
+}
+
+.arena-throne-connector__path.bracket-elbow--won {
+  stroke: var(--elbow-won-stroke);
+  stroke-width: 5;
+  stroke-dasharray: none;
+  filter: drop-shadow(1.5px 1.5px 0 var(--ink));
+}
+
+.champion-plaque--arena {
+  justify-content: center;
+  gap: 2px;
+  padding: 6px 10px;
+  overflow: hidden;
+  z-index: 3;
+}
+
+.champion-plaque--arena .champion-plaque__crown {
+  font-size: 20px;
+  line-height: 1;
+}
+
+.champion-plaque--arena .champion-plaque__crown--tbd {
+  color: var(--muted);
+}
+
+.champion-plaque--arena .eyebrow {
+  font-size: 10px;
+  line-height: 1.1;
+  letter-spacing: 0.08em;
+  color: var(--ink);
+}
+
+.champion-plaque--arena.champion-plaque--tbd .eyebrow {
+  color: var(--muted);
+}
+
+.champion-plaque--arena h2 {
+  font-size: 24px;
+  line-height: 1;
+}
+
+.champion-plaque--arena .champion-name {
+  font-size: 15px;
+  line-height: 1.15;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Seed badges (#1, #4) & Comic 'VS' divider emblem (0px card height drift) */
+.bracket-card-layer--seeded .match-card:not(.match-card--tbd) .match-card__seat:not(.is-bye) {
+  padding-left: 42px;
+}
+
+.seat-seed-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  height: 22px;
+  padding: 0 5px;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  background: var(--gold);
+  color: var(--ink);
+  border: 2px solid var(--ink);
+  border-radius: 6px;
+  box-shadow: 1.5px 1.5px 0 var(--ink);
+  flex-shrink: 0;
+}
+
+.seat-seed-badge[data-seed="2"] {
+  background: var(--cyan);
+}
+
+.seat-seed-badge[data-tier="mini"] {
+  min-width: 22px;
+  height: 18px;
+  padding: 0 4px;
+  font-size: 10px;
+}
+
+.seat-seed-badge--overlay {
+  z-index: 3;
+  pointer-events: none;
+}
+
+.arena-vs-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  height: 18px;
+  padding: 0 6px;
+  font-family: var(--title);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  line-height: 1;
+  background: var(--gold);
+  color: var(--ink);
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  box-shadow: 2px 2px 0 var(--ink);
+  transform: translate(-50%, -50%);
+  z-index: 4;
+  pointer-events: none;
+}
+
+.arena-vs-badge--inline {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+}
+
+.arena-vs-badge[data-tier="mini"] {
+  min-width: 22px;
+  height: 15px;
+  padding: 0 4px;
+  font-size: 10px;
+}
+
+/* Projected Top-Cut & Upcoming Swiss Match Cards (article.match-card-projected) */
+.match-card-projected {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: var(--match-card-h);
+  min-height: var(--match-card-h);
+  max-height: var(--match-card-h);
+  padding: 0;
+  overflow: hidden;
+  border: 3px dashed var(--ink);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: var(--chip);
+  z-index: 2;
+  --match-header-h: 36px;
+  --match-seat-h: 48px;
+  --match-strip-h: 44px;
+}
+
+.match-card-projected--full,
+.match-card-projected[data-tier="full"] {
+  height: var(--match-card-h);
+  min-height: var(--match-card-h);
+  max-height: var(--match-card-h);
+  --match-header-h: 36px;
+  --match-seat-h: 48px;
+  --match-strip-h: 44px;
+}
+
+.match-card-projected--compact,
+.match-card-projected[data-tier="compact"] {
+  height: var(--match-card-h-compact);
+  min-height: var(--match-card-h-compact);
+  max-height: var(--match-card-h-compact);
+  --match-header-h: 30px;
+  --match-seat-h: 42px;
+  --match-strip-h: 36px;
+}
+
+.match-card-projected--mini,
+.match-card-projected[data-tier="mini"] {
+  height: var(--match-card-h-mini);
+  min-height: var(--match-card-h-mini);
+  max-height: var(--match-card-h-mini);
+  --match-header-h: 24px;
+  --match-seat-h: 34px;
+  --match-strip-h: 30px;
+}
+
+.match-card-projected__header {
+  flex: 0 0 var(--match-header-h);
+  height: var(--match-header-h);
+  min-height: var(--match-header-h);
+  max-height: var(--match-header-h);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 10px;
+  overflow: hidden;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  background: color-mix(in srgb, var(--gold) 44%, var(--card));
+  color: var(--ink);
+  border-bottom: 2.5px dashed var(--ink);
+}
+
+.match-card-projected[data-tableau="cyan"] .match-card-projected__header {
+  background: color-mix(in srgb, var(--cyan) 32%, var(--card));
+}
+
+.match-card-projected[data-tableau="pink"] .match-card-projected__header {
+  background: color-mix(in srgb, var(--pink) 24%, var(--card));
+}
+
+.match-card-projected[data-tableau="purple"] .match-card-projected__header {
+  background: color-mix(in srgb, var(--purple) 24%, var(--card));
+}
+
+.match-card-projected--swiss .match-card-projected__header {
+  background: var(--paper);
+}
+
+.match-card-projected__seats {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.match-card-projected__seat {
+  flex: 1 1 0;
+  min-height: 0;
+  max-height: var(--match-seat-h);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 10px;
+  overflow: hidden;
+}
+
+.match-card-projected__seat + .match-card-projected__seat {
+  border-top: 2px dashed color-mix(in srgb, var(--ink) 45%, transparent);
+}
+
+.match-card-projected__seat.is-advancing {
+  background: color-mix(in srgb, var(--win) 16%, var(--card));
+}
+
+.match-card-projected__fighter {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.match-card-projected__name {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.match-card-projected__name.seat-name {
+  font-size: 15px;
+  color: var(--ink);
+}
+
+.match-card-projected__strip {
+  flex: 0 0 var(--match-strip-h);
+  height: var(--match-strip-h);
+  min-height: var(--match-strip-h);
+  max-height: var(--match-strip-h);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 10px;
+  overflow: hidden;
+  border-top: 2.5px dashed var(--ink);
+  background: var(--paper);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+
+.match-card-projected__strip-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.proj-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 6px;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  line-height: 1.2;
+  text-transform: uppercase;
+  background: var(--amber);
+  color: var(--ink);
+  border: 1.5px solid var(--ink);
+  border-radius: 5px;
+  flex-shrink: 0;
+}
+
+.proj-pill--seat {
+  background: var(--gold);
+}
+
+.proj-pill--adv {
+  background: var(--win);
+  color: var(--ink);
+}
+
 /* Inline two-step Leave / Clear Pass confirmation. */
 .leave-confirm {
   display: flex;
@@ -3433,7 +3988,7 @@ body:has(.app-shell--pass)::before {
 /* ---- Dispute jump + Match Inspector ---- */
 .dispute-jump {
   position: absolute;
-  top: 14px;
+  bottom: 16px;
   right: 16px;
   z-index: 30;
   min-height: 44px;

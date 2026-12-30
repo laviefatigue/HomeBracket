@@ -10,6 +10,10 @@
 
 *Lobby Check-In → Walk-In → Live Phone Preview → Shuffle & Start → Live SSE Match Notification → Dual-Confirm → Dispute Override → Champion.*
 
+![Holiday Knockout — 8-Player Symmetrical Arena Bracket](docs/images/holiday-knockout-arena.png)
+
+*Holiday Knockout — LIVE 8-player Single Elimination in the symmetrical Arena bracket.*
+
 | | |
 |---|---|
 | ![Lobby Check-In QR Wall](docs/images/lobby-checkin.png) | ![Live Bracket + Match Inspector](docs/images/live-bracket-inspector.png) |
@@ -24,7 +28,7 @@ One laptop behind the counter, one TV on the wall, phones in players' hands:
 1. **Open HomeBracket on the shop laptop (`/`)** — a full-viewport app (slim left Event Rail, one-row Top Workspace Bar, full-bleed Main Stage). Create the event and watch players check in live on the Lobby's giant scannable **Join QR** wall, then hit **Shuffle & Start Round 1** and the comic-pop deal scatters players across Round 1 tables.
 2. **Resolve disputes from the bracket itself.** Click any match card to open the **Match Inspector** — pairings, results and organizer overrides live where the match lives. No separate admin CRUD table, no "Pin to TV" button.
 3. **Cast it in one click.** **Present** collapses the sidebar and organizer chrome on the current tab for a clean cast (**Esc** to exit). **TV Tab** pops out `/t/:id/display`, a chrome-free live-synced window for a second monitor or a separate cast tab — organizer controls stay private on the laptop.
-4. **Players just scan.** Join QR → enter a display name → their pass instantly lights up with live **Match Notifications** showing their Table # and opponent → play → tap **dual-confirm**.
+4. **Players just scan.** Join QR → enter a display name → their pass stays player-only (**My Match** + live **Standings**, zero organizer clutter) and lights up with live **Match Notifications** showing their Table # and opponent → play → tap **dual-confirm**.
 5. **After the event.** Past tournaments are organizer-only, with clean CSV export and 1-click **Run Again** (fresh id, empty roster, fresh credentials, zero carry-over).
 
 ### The details that make game night work
@@ -74,7 +78,7 @@ database path — `--db`, `HB_DB_PATH` and `HB_DATA_DIR` (including the Docker i
 against an existing production volume therefore cannot read, wipe or otherwise touch existing
 data on disk; a warning is logged when an explicit path is ignored.
 
-- **Pre-seeded** on a throwaway, in-memory SQLite database: **Friday Night Swiss** (LOBBY with 5 checked-in players), **Store Championship** (LIVE Round 2 with all 5 match states — OPEN, PENDING_CONFIRM, DISPUTED, CONFIRMED, BYE), and **Summer Showdown** (a finished PAST event with a champion).
+- **Pre-seeded** on a throwaway, in-memory SQLite database: **Friday Night Swiss** (LOBBY with 5 checked-in players), **Holiday Knockout** (LIVE 8-player Single Elimination in the symmetrical Arena bracket), **Store Championship** (LIVE Round 2 with all 5 match states — OPEN, PENDING_CONFIRM, DISPUTED, CONFIRMED, BYE), and **Summer Showdown** (a finished PAST event with a champion).
 - **`+ Simulate Walk-In`** mints a real participant (Kofi) that pops in live on the Lobby Check-In wall.
 - **`Simulate Player Reports`** drives real dual-confirm submissions and a live dispute for you.
 - **`Live Phone Preview`** docks a real `390×844` player-pass iframe beside the bracket, live over SSE — pick a player or show the Fresh Join Screen.
@@ -267,7 +271,7 @@ startup with an error on stderr.
 | `--db <path>` | SQLite database file | Env: `HB_DB_PATH`, then `HB_DATA_DIR` (`<dir>/homebracket.db`). Default `./data/homebracket.db`; the parent directory is created automatically. Never allowed inside the static web root. |
 | `--web-dist <dir>` | Static web shell directory | Env: `HB_WEB_DIST`. Default: the shell embedded at compile time — the binary runs standalone. |
 | `--public-url <url>` | Absolute origin for QRs, e.g. `https://bracket.example.com` | Overrides `HB_PUBLIC_URL`, then `PUBLIC_URL`, when given. Must start with `http://` or `https://` and carry no path (a trailing `/` is trimmed). |
-| `--demo` | — | Opt into disposable **Demo Mode**: seeds the three demo events on an ephemeral in-memory SQLite DB. Always served strictly in memory and ignores `--db` / `HB_DB_PATH` / `HB_DATA_DIR` (a warning is logged when one is set), so existing data on disk is never opened or modified. Off by default and strictly opt-in; overrides `HB_DEMO_MODE`. |
+| `--demo` | — | Opt into disposable **Demo Mode**: seeds the four demo events on an ephemeral in-memory SQLite DB. Always served strictly in memory and ignores `--db` / `HB_DB_PATH` / `HB_DATA_DIR` (a warning is logged when one is set), so existing data on disk is never opened or modified. Off by default and strictly opt-in; overrides `HB_DEMO_MODE`. |
 | `--help`, `-h` | — | Prints usage text to stdout and exits 0. |
 
 ### Environment variables

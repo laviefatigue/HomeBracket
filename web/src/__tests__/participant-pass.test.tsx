@@ -35,7 +35,9 @@ import type {
   MatchView,
   ParticipantSessionView,
   ParticipantView,
+  RoundView,
   SnapshotEnvelope,
+  StandingRow,
   TournamentSnapshot,
   TournamentView,
 } from "../contracts";
@@ -190,6 +192,44 @@ const lobbySnapshot = () =>
     }),
   });
 
+function standing(
+  rank: number,
+  participantId: string,
+  displayName: string,
+  wins: number,
+  losses: number,
+  matchPoints: number,
+  omwPct: number,
+): StandingRow {
+  return {
+    rank,
+    participant_id: participantId,
+    display_name: displayName,
+    seed: rank,
+    status: "ACTIVE",
+    match_points: matchPoints,
+    wins,
+    losses,
+    byes: 0,
+    omw_pct: omwPct,
+    oomw_pct: 0.5,
+  };
+}
+
+function linkHrefs(container: HTMLElement): string[] {
+  return Array.from(container.querySelectorAll("a[href]")).map(
+    (anchor) => anchor.getAttribute("href") ?? "",
+  );
+}
+
+/** Zero admin destinations on the phone pass: never "/" and never "/t/:id". */
+function expectNoAdminLinks(container: HTMLElement): void {
+  for (const href of linkHrefs(container)) {
+    expect(href, href).not.toBe("/");
+    expect(href, href).not.toMatch(/^\/t\/[^/]+\/?$/);
+  }
+}
+
 /* ------------------------------------------------------------------ */
 /* Setup                                                               */
 /* ------------------------------------------------------------------ */
@@ -289,6 +329,10 @@ describe("ParticipantPass: disclosure and join", () => {
     ).toBeTruthy();
     // A notice, not a dialog gate.
     expect(screen.queryByRole("dialog")).toBeNull();
+    // Pre-join disclosure/name entry never shows the in-pass tab bar.
+    expect(
+      screen.queryByRole("tablist", { name: "Player pass views" }),
+    ).toBeNull();
 
     expect(view.container.querySelector(".participant-pass")).toBeTruthy();
   });
@@ -323,8 +367,24 @@ describe("ParticipantPass: disclosure and join", () => {
     );
     expect(screen.getByText("Maya")).toBeTruthy();
     expect(screen.getByText(/Waiting for Round 1 · 2 checked in/)).toBeTruthy();
-    const bracket = screen.getByRole("link", { name: "View Full Bracket" });
-    expect(bracket.getAttribute("href")).toBe("/t/t-1");
+    // No admin/app-workspace destination anywhere on the phone pass.
+    expect(screen.queryByRole("link", { name: "View Full Bracket" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Bracket" })).toBeNull();
+    expectNoAdminLinks(view.container);
+    for (const href of linkHrefs(view.container)) {
+      expect(
+        href === "/join" || href === "/privacy" || href.endsWith("/join"),
+        href,
+      ).toBe(true);
+    }
+    // Checked-in lobby has the two-tab in-pass bar, defaulting to My Match.
+    expect(screen.getByRole("tablist", { name: "Player pass views" })).toBeTruthy();
+    expect(
+      screen.getByTestId("pass-tab-match").getAttribute("aria-selected"),
+    ).toBe("true");
+    expect(
+      screen.getByTestId("pass-tab-standings").getAttribute("aria-selected"),
+    ).toBe("false");
     expect(screen.getByRole("button", { name: LEAVE_CLEAR_LABEL })).toBeTruthy();
     expect(view.container.querySelector(".participant-pass")).toBeTruthy();
   });
@@ -549,7 +609,14 @@ describe("ParticipantPass: live match pass", () => {
     );
     expect(view.container.querySelector(".bye-plate")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "I WON" })).toBeNull();
-    expect(screen.getByRole("link", { name: "View Full Bracket" })).toBeTruthy();
+    // No admin bracket link — the in-pass tabs replace it.
+    expect(screen.queryByRole("link", { name: "View Full Bracket" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Bracket" })).toBeNull();
+    expectNoAdminLinks(view.container);
+    expect(screen.getByRole("tablist", { name: "Player pass views" })).toBeTruthy();
+    expect(
+      screen.getByTestId("pass-tab-match").getAttribute("aria-selected"),
+    ).toBe("true");
   });
 
   it("keeps the last table through a reconnect and resyncs without re-joining", async () => {
@@ -704,6 +771,301 @@ describe("ParticipantPass: live match pass", () => {
     expect(screen.getByText(/Pass expired — this browser is disconnected/)).toBeTruthy();
     expect(expireSpy).not.toHaveBeenCalled();
     expireSpy.mockRestore();
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* In-pass Standings tab + read-only bracket glance                    */
+/* ------------------------------------------------------------------ */
+
+describe("ParticipantPass: in-pass standings and bracket glance", () => {
+  const standingsRows: StandingRow[] = [
+    standing(1, "p-sam", "Sam", 3, 0, 9, 0.667),
+    standing(2, "p-maya", "Maya", 2, 1, 6, 0.583),
+    standing(3, "p-kira", "Kira", 2, 1, 6, 0.5),
+    standing(4, "p-jo", "Jo", 1, 2, 3, 0.444),
+    standing(5, "p-ari", "Ari", 1, 2, 3, 0.388),
+    standing(6, "p-lev", "Lev", 0, 3, 0, 0.333),
+  ];
+
+  const activeRound: RoundView = {
+    id: "r-2",
+    number: 2,
+    stage: "SWISS",
+    status: "ACTIVE",
+    forced_rematch: false,
+    created_at: NOW - 5_000,
+    completed_at: null,
+    matches: [
+      makeMatch({
+        id: "m-mine",
+        round_id: "r-2",
+        round_number: 2,
+        match_index: 0,
+        table_number: 4,
+        status: "OPEN",
+        seats: [
+          { slot: 0, participant_id: "p-maya" },
+          { slot: 1, participant_id: "p-sam" },
+        ],
+      }),
+      makeMatch({
+        id: "m-other",
+        round_id: "r-2",
+        round_number: 2,
+        match_index: 1,
+        table_number: 5,
+        status: "CONFIRMED",
+        seats: [
+          { slot: 0, participant_id: "p-kira" },
+          { slot: 1, participant_id: "p-jo" },
+        ],
+        winner_id: "p-kira",
+        resolved_by: "DUAL_CONFIRM",
+        submission_count: 2,
+      }),
+    ],
+  };
+
+  const topCutRound: RoundView = {
+    id: "r-3",
+    number: 3,
+    stage: "TOP_CUT",
+    status: "SCHEDULED",
+    forced_rematch: false,
+    created_at: NOW,
+    completed_at: null,
+    matches: [
+      makeMatch({
+        id: "m-cut",
+        round_id: "r-3",
+        round_number: 3,
+        match_index: 0,
+        table_number: 1,
+        status: "SCHEDULED",
+        seats: [
+          { slot: 0, participant_id: "p-sam" },
+          { slot: 1, participant_id: "p-maya" },
+        ],
+      }),
+    ],
+  };
+
+  const standingsSnapshot = (overrides: Partial<TournamentSnapshot> = {}) =>
+    makeSnapshot({
+      tournament: makeTournament({ revision: 13 }),
+      participants: [
+        player("p-sam", "Sam", 1),
+        player("p-maya", "Maya", 2),
+        player("p-kira", "Kira", 3),
+        player("p-jo", "Jo", 4),
+        player("p-ari", "Ari", 5),
+        player("p-lev", "Lev", 6),
+      ],
+      standings: standingsRows,
+      rounds: [activeRound, topCutRound],
+      ...overrides,
+    });
+
+  const activeEnvelope = () =>
+    envelopeOf(
+      meView(makeMatch({ table_number: 4, status: "OPEN" }), false, player("p-maya", "Maya", 2)),
+      standingsSnapshot(),
+    );
+
+  it("opens the Standings tab with the live table, YOU row, top-cut line and read-only glance", () => {
+    const view = render(
+      <ParticipantPass
+        mode="event"
+        tournamentId="t-1"
+        previewSnapshot={activeEnvelope()}
+      />,
+    );
+
+    const tablist = screen.getByRole("tablist", { name: "Player pass views" });
+    const matchTab = within(tablist).getByTestId("pass-tab-match");
+    const standingsTab = within(tablist).getByTestId("pass-tab-standings");
+    expect(matchTab.getAttribute("role")).toBe("tab");
+    expect(standingsTab.getAttribute("role")).toBe("tab");
+    expect(matchTab.textContent).toContain("My Match");
+    expect(standingsTab.textContent).toContain("Standings");
+    // Subtle rank chip from the player's own standing row.
+    expect(within(standingsTab).getByTestId("pass-tab-rank").textContent).toBe("#2");
+    expect(matchTab.getAttribute("aria-selected")).toBe("true");
+    expect(standingsTab.getAttribute("aria-selected")).toBe("false");
+    expect(screen.getByTestId("pass-panel-match").hasAttribute("hidden")).toBe(false);
+    expect(screen.getByTestId("pass-panel-standings").hasAttribute("hidden")).toBe(true);
+
+    fireEvent.click(standingsTab);
+    expect(standingsTab.getAttribute("aria-selected")).toBe("true");
+    expect(matchTab.getAttribute("aria-selected")).toBe("false");
+    expect(screen.getByTestId("pass-panel-standings").hasAttribute("hidden")).toBe(false);
+    expect(screen.getByTestId("pass-panel-match").hasAttribute("hidden")).toBe(true);
+
+    const table = screen.getByTestId("pass-standings");
+    const headers = Array.from(table.querySelectorAll("thead th")).map(
+      (cell) => cell.textContent,
+    );
+    expect(headers).toEqual(["#", "Player", "W-L", "Pts", "OMW%"]);
+
+    // Six players plus the TOP 4 CUT divider inserted after rank 4.
+    const rows = table.querySelectorAll("tbody tr");
+    expect(rows.length).toBe(7);
+    expect(rows[4]?.getAttribute("data-testid")).toBe("pass-top-cut");
+    expect(rows[4]?.textContent).toContain("TOP 4 CUT");
+
+    const meRow = table.querySelector(".pass-standings__row.is-me");
+    expect(meRow).toBeTruthy();
+    expect(meRow?.textContent).toContain("Maya");
+    expect(meRow?.textContent).toContain("YOU");
+    expect(table.querySelectorAll(".pass-standings__row.is-me").length).toBe(1);
+    expect(table.querySelectorAll(".pass-you-pill").length).toBe(1);
+    expect(meRow?.textContent).toContain("2-1");
+    expect(meRow?.textContent).toContain("6");
+    expect(meRow?.textContent).toContain("58.3%");
+
+    // Read-only bracket glance: active round + top-cut round, winners and me.
+    const glance = screen.getByTestId("pass-bracket-glance");
+    expect(glance.textContent).toContain("ROUND 2");
+    expect(glance.textContent).toContain("ROUND 3");
+    expect(glance.textContent).toContain("TOP CUT");
+    expect(glance.textContent).toContain("TABLE #4");
+    const mineCard = glance.querySelector(".pass-glance-match.is-mine");
+    expect(mineCard).toBeTruthy();
+    expect(mineCard?.textContent).toContain("Maya");
+    expect(mineCard?.textContent).toContain("Sam");
+    expect(mineCard?.textContent).toContain("YOURS");
+    const winnerTexts = Array.from(
+      glance.querySelectorAll(".pass-glance-match__player.is-winner"),
+    ).map((node) => node.textContent ?? "");
+    expect(winnerTexts.some((text) => text.includes("Kira"))).toBe(true);
+    // Strictly read-only: zero links or controls in the glance.
+    expect(glance.querySelectorAll("a, button, input, select, textarea").length).toBe(0);
+
+    expectNoAdminLinks(view.container);
+  });
+
+  it("hides the top-cut divider when the field fits inside the cut", () => {
+    const fits = standingsSnapshot({
+      tournament: makeTournament({ top_cut_size: 8, revision: 13 }),
+    });
+    render(
+      <ParticipantPass
+        mode="event"
+        tournamentId="t-1"
+        previewSnapshot={envelopeOf(
+          meView(makeMatch({ table_number: 4 }), false, player("p-maya", "Maya", 2)),
+          fits,
+        )}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId("pass-tab-standings"));
+    const table = screen.getByTestId("pass-standings");
+    expect(screen.queryByTestId("pass-top-cut")).toBeNull();
+    expect(table.querySelectorAll("tbody tr").length).toBe(6);
+  });
+
+  it("completion offers an in-pass View Final Standings button, never an admin link", () => {
+    const completedSnapshot = standingsSnapshot({
+      tournament: makeTournament({
+        state: "COMPLETED",
+        current_round: 3,
+        revision: 20,
+        completed_at: NOW,
+      }),
+    });
+    const completedMatch = makeMatch({
+      status: "CONFIRMED",
+      winner_id: "p-maya",
+      resolved_by: "DUAL_CONFIRM",
+      submission_count: 2,
+    });
+    const view = render(
+      <ParticipantPass
+        mode="event"
+        tournamentId="t-1"
+        previewSnapshot={envelopeOf(
+          meView(completedMatch, false, player("p-maya", "Maya", 2)),
+          completedSnapshot,
+        )}
+      />,
+    );
+
+    // Champion card still renders as the My Match tab.
+    expect(screen.getByRole("heading", { name: "Sam" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /View Full Bracket/i })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Bracket" })).toBeNull();
+    expectNoAdminLinks(view.container);
+
+    const finalStandings = screen.getByRole("button", {
+      name: "View Final Standings",
+    });
+    expect(finalStandings.tagName).toBe("BUTTON");
+    expect(finalStandings.getAttribute("href")).toBeNull();
+    expect(screen.getByTestId("pass-tab-match").getAttribute("aria-selected")).toBe(
+      "true",
+    );
+
+    fireEvent.click(finalStandings);
+    expect(
+      screen.getByTestId("pass-tab-standings").getAttribute("aria-selected"),
+    ).toBe("true");
+    expect(screen.getByTestId("pass-panel-standings").hasAttribute("hidden")).toBe(
+      false,
+    );
+    expect(screen.getByTestId("pass-panel-match").hasAttribute("hidden")).toBe(true);
+    expect(screen.getByTestId("pass-standings")).toBeTruthy();
+    expect(
+      within(screen.getByTestId("pass-tab-standings")).getByTestId("pass-tab-rank")
+        .textContent,
+    ).toBe("#2");
+  });
+
+  it("keeps every joined pass state free of admin '/' and '/t/:id' destinations", () => {
+    const completedSnapshot = standingsSnapshot({
+      tournament: makeTournament({ state: "COMPLETED", revision: 21 }),
+    });
+    const states: Array<{ name: string; envelope: SnapshotEnvelope }> = [
+      { name: "lobby", envelope: envelopeOf(meView(null), lobbySnapshot()) },
+      { name: "active", envelope: activeEnvelope() },
+      {
+        name: "bye",
+        envelope: envelopeOf(
+          meView(
+            makeMatch({
+              status: "BYE",
+              table_number: null,
+              seats: [{ slot: 0, participant_id: "p-maya" }],
+              winner_id: "p-maya",
+              resolved_by: "BYE",
+            }),
+            true,
+            player("p-maya", "Maya", 2),
+          ),
+          standingsSnapshot(),
+        ),
+      },
+      { name: "completed", envelope: envelopeOf(meView(null), completedSnapshot) },
+    ];
+
+    for (const state of states) {
+      const view = render(
+        <ParticipantPass
+          key={state.name}
+          mode="event"
+          tournamentId="t-1"
+          previewSnapshot={state.envelope}
+        />,
+      );
+      expectNoAdminLinks(view.container);
+      expect(screen.queryByRole("link", { name: "Bracket" })).toBeNull();
+      expect(screen.queryByRole("link", { name: /View Full Bracket/i })).toBeNull();
+      expect(
+        screen.getByRole("tablist", { name: "Player pass views" }),
+      ).toBeTruthy();
+      view.unmount();
+    }
   });
 });
 
