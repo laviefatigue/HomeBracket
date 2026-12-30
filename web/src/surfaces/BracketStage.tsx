@@ -532,15 +532,15 @@ export function BracketStage({
                     SCAN TO JOIN
                   </h2>
                   <p className="lobby-join__url">{joinUrlFor(tournament.id, previewJoinUrl)}</p>
-                  <div className="lobby-join__pills">
-                    <span className="pill pill--gold">{formatLabel(tournament.format)}</span>
-                    <span className="pill">
-                      {tournament.round_count} ROUND{tournament.round_count === 1 ? "" : "S"}
-                    </span>
-                    {tournament.top_cut_size ? (
-                      <span className="pill">TOP {tournament.top_cut_size}</span>
-                    ) : null}
-                  </div>
+                  <p className="lobby-join__format">
+                    {[
+                      formatLabel(tournament.format),
+                      `${tournament.round_count} ROUND${tournament.round_count === 1 ? "" : "S"}`,
+                      tournament.top_cut_size ? `TOP ${tournament.top_cut_size}` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
                   {organizer && onStartRound ? (
                     <div className="lobby-join__cta">
                       <button

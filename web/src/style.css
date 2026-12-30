@@ -3155,16 +3155,15 @@ body:has(.app-shell--pass)::before {
   border-radius: 10px;
 }
 
-.lobby-join__pills {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 6px;
-}
-
-.lobby-join__pills .pill {
-  min-height: 30px;
-  font-size: 11px;
+.lobby-join__format {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  text-align: center;
 }
 
 .lobby-join__cta {
